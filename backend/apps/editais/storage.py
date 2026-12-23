@@ -47,7 +47,16 @@ def versioned_pdf_key(slug: str, versao: int, sha256_hex: str) -> str:
     return f"editais/{slug}/v{versao}/{sha256_hex.lower()}.pdf"
 
 
-def save_normative_pdf(*, storage_key: str, pdf_bytes: bytes) -> str:
+class NormativeStorageUnavailableError(RuntimeError):
+    """Indica indisponibilidade ou erro de credencial no storage S3/MinIO normativo."""
+
+
+def save_normative_pdf(
+    *,
+    storage_key: str,
+    pdf_bytes: bytes,
+    strict_s3: bool = False,
+) -> str:
     """Persiste PDF normativo sem sobrescrita em `s2-editais-normativos` (+ cópia por hash)."""
     _MEMORY_FALLBACK_STORE[storage_key] = pdf_bytes
     _ensure_normative_bucket_exists()
@@ -55,8 +64,13 @@ def save_normative_pdf(*, storage_key: str, pdf_bytes: bytes) -> str:
         store = storages["editais_normativos"]
         if not store.exists(storage_key):
             store.save(storage_key, ContentFile(pdf_bytes))
-    except (BotoCoreError, ClientError, OSError):
-        pass
+    except (BotoCoreError, ClientError, OSError) as exc:
+        if strict_s3:
+            raise NormativeStorageUnavailableError(
+                "Não foi possível gravar o PDF oficial no repositório S3/MinIO "
+                "(`s2-editais-normativos`). Verifique se o container `minio` está ativo e com "
+                "as mesmas credenciais configuradas no `.env`."
+            ) from exc
     return storage_key
 
 

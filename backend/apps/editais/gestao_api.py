@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse
@@ -42,6 +43,7 @@ from apps.editais.revision_service import (
     get_inscritos_por_cargo,
 )
 from apps.editais.storage import (
+    NormativeStorageUnavailableError,
     read_normative_pdf_by_sha256,
     save_normative_pdf,
     staging_pdf_key,
@@ -461,7 +463,15 @@ def analisar_pdf_edital_orgao(
     if mime != "application/pdf":
         raise HttpError(422, "Apenas arquivos PDF autênticos (%PDF-) são aceitos para editais.")
 
-    save_normative_pdf(storage_key=staging_pdf_key(pdf_sha256), pdf_bytes=raw_bytes)
+    strict_storage = not bool(getattr(settings, "DEBUG", False))
+    try:
+        save_normative_pdf(
+            storage_key=staging_pdf_key(pdf_sha256),
+            pdf_bytes=raw_bytes,
+            strict_s3=strict_storage,
+        )
+    except NormativeStorageUnavailableError as exc:
+        raise HttpError(503, str(exc)) from exc
 
     try:
         analise = extrair_metadados_edital_pdf(raw_bytes)

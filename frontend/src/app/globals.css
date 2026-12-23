@@ -1175,3 +1175,204 @@ main:focus-visible {
   margin: 1rem 0 1.25rem;
   color: #7f1d1d;
 }
+
+/* Barra de Status, Progresso Real e Diagnóstico de Upload de PDF (WCAG 2.1 AA) */
+.pdf-status-panel {
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.pdf-status-panel-active {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+.pdf-status-panel-success {
+  border-color: #15803d;
+  background: #f0fdf4;
+}
+
+.pdf-status-panel-error {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.pdf-status-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.pdf-status-filename {
+  display: block;
+  font-size: 0.98rem;
+  color: var(--navy-900);
+}
+
+.pdf-status-panel-error .pdf-status-filename {
+  color: #991b1b;
+}
+
+.pdf-status-panel-success .pdf-status-filename {
+  color: #14532d;
+}
+
+.pdf-status-meta {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.pdf-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.pdf-status-percent {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-progress-track {
+  width: 100%;
+  height: 12px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.pdf-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary) 0%, #0284c7 60%, var(--accent) 100%);
+  border-radius: 999px;
+  transition: width 0.22s ease;
+}
+
+@keyframes pdfAnalyzingPulse {
+  0% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.22);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+.pdf-progress-fill-pulse {
+  animation: pdfAnalyzingPulse 1.2s ease-in-out infinite;
+}
+
+.pdf-progress-fill-success {
+  background: #15803d;
+}
+
+.pdf-progress-fill-error {
+  background: #dc2626;
+}
+
+.pdf-stepper {
+  list-style: none;
+  margin: 0.65rem 0 0.5rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (max-width: 680px) {
+  .pdf-stepper {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pdf-step-item {
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+}
+
+.pdf-step-current {
+  color: #075985;
+  border-color: #0284c7;
+  background: #e0f2fe;
+  font-weight: 700;
+}
+
+.pdf-step-done {
+  color: #14532d;
+  border-color: #86efac;
+  background: #dcfce7;
+  font-weight: 700;
+}
+
+.pdf-step-error {
+  color: #991b1b;
+  border-color: #fca5a5;
+  background: #fee2e2;
+  font-weight: 700;
+}
+
+.pdf-status-description {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pdf-error-box {
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #fecaca;
+  color: #7f1d1d;
+}
+
+.pdf-error-title {
+  font-weight: 800;
+  font-size: 0.95rem;
+  margin-bottom: 0.3rem;
+}
+
+.pdf-error-code {
+  font-size: 0.78rem;
+  background: #fee2e2;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+}
+
+.pdf-error-detail {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.pdf-error-hint {
+  margin: 0 0 0.8rem;
+  font-size: 0.86rem;
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 0.55rem 0.75rem;
+  color: #1e293b;
+}
+
+.pdf-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}

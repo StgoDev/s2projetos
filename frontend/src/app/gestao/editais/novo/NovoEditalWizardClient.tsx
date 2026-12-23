@@ -2,11 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
+import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import { DeletionConfirmationRequest } from "@/domain/editais/DeletionConfirmation";
+import {
+  PdfUploadClient,
+  PdfUploadProgressState,
+  type PdfUploadExecutionHandle,
+} from "@/domain/editais/PdfUploadService";
 
 interface OrgaoItem {
   id: string;
@@ -142,7 +148,11 @@ export default function NovoEditalWizardClient({
   const [msgSucesso, setMsgSucesso] = useState("");
   const [msgErro, setMsgErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const [analisandoPdf, setAnalisandoPdf] = useState(false);
+  const [uploadPdfState, setUploadPdfState] = useState<PdfUploadProgressState>(() =>
+    PdfUploadProgressState.idle()
+  );
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const activeUploadRef = useRef<PdfUploadExecutionHandle<AnalisePdfResponse> | null>(null);
   const [confirmacaoPendente, setConfirmacaoPendente] =
     useState<DeletionConfirmationRequest | null>(null);
 
@@ -193,27 +203,27 @@ export default function NovoEditalWizardClient({
   ]);
   const [etapas, setEtapas] = useState<EtapaRowDraft[]>(defaultWindowDraft);
 
+  const analisandoPdf = uploadPdfState.isBusy;
+
   async function handlePdfUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
+
+    // Reset imediato permite selecionar novamente o MESMO arquivo caso ocorra erro ou cancelamento
+    inputEl.value = "";
 
     setMsgErro("");
     setMsgSucesso("");
-    setAnalisandoPdf(true);
+
+    const client = new PdfUploadClient();
+    const handle = client.uploadAndAnalyze<AnalisePdfResponse>(file, (nextState) => {
+      setUploadPdfState(nextState);
+    });
+    activeUploadRef.current = handle;
 
     try {
-      const formData = new FormData();
-      formData.append("arquivo", file);
-
-      const resp = await fetch("/api/gestao/editais/upload-pdf", {
-        method: "POST",
-        body: formData,
-      });
-      const data = (await resp.json()) as AnalisePdfResponse & { detail?: string };
-      if (!resp.ok) {
-        setMsgErro(data?.detail || "Falha ao analisar o PDF do edital.");
-        return;
-      }
+      const data = await handle.promise;
 
       setPdfSha256(data.pdf_sha256);
       setPdfPreviewSha(data.pdf_sha256);
@@ -278,14 +288,27 @@ export default function NovoEditalWizardClient({
         );
       }
 
-      setMsgSucesso(
-        `PDF analisado com sucesso! Extraídos ${data.sugestao_cargos.length} cargo(s), ` +
-          `${data.sugestao_cronograma.length} etapa(s) do cronograma e hash SHA-256 oficial.`
-      );
+      const resumoMsg =
+        `Extraídos ${data.sugestao_cargos.length} cargo(s), ` +
+        `${data.sugestao_cronograma.length} etapa(s) do cronograma e hash SHA-256 oficial (${data.paginas} páginas).`;
+      setUploadPdfState(PdfUploadProgressState.completed(file.name, file.size, resumoMsg));
+      setMsgSucesso(`PDF analisado com sucesso! ${resumoMsg}`);
     } catch {
-      setMsgErro("Erro de rede ao enviar o arquivo PDF para análise.");
+      // O diagnóstico detalhado já está visível no PdfUploadStatusBar logo abaixo do botão de upload
     } finally {
-      setAnalisandoPdf(false);
+      activeUploadRef.current = null;
+    }
+  }
+
+  function cancelarEnvioPdf() {
+    activeUploadRef.current?.abort();
+    activeUploadRef.current = null;
+  }
+
+  function reabrirSeletorPdf() {
+    if (pdfInputRef.current && !analisandoPdf) {
+      pdfInputRef.current.value = "";
+      pdfInputRef.current.click();
     }
   }
 
@@ -509,13 +532,18 @@ export default function NovoEditalWizardClient({
             <label
               htmlFor="upload-pdf-edital"
               className="btn-solid-brand"
-              style={{ cursor: analisandoPdf ? "wait" : "pointer", display: "inline-block" }}
+              style={{
+                cursor: analisandoPdf ? "wait" : "pointer",
+                display: "inline-block",
+                opacity: analisandoPdf ? 0.78 : 1,
+              }}
             >
               {analisandoPdf
-                ? "Lendo Páginas e Extraindo Edital..."
+                ? `Processando PDF (${uploadPdfState.percent}%)...`
                 : "Selecionar PDF do Órgão (.pdf)"}
             </label>
             <input
+              ref={pdfInputRef}
               id="upload-pdf-edital"
               type="file"
               accept="application/pdf,.pdf"
@@ -525,6 +553,13 @@ export default function NovoEditalWizardClient({
             />
           </div>
         </div>
+
+        <PdfUploadStatusBar
+          state={uploadPdfState}
+          onCancel={cancelarEnvioPdf}
+          onRetryPickFile={reabrirSeletorPdf}
+          onDismiss={() => setUploadPdfState(PdfUploadProgressState.idle())}
+        />
 
         {resumoExtracao ? (
           <div style={{ marginTop: "1rem" }}>

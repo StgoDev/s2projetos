@@ -2,11 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
+import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import { DeletionConfirmationRequest } from "@/domain/editais/DeletionConfirmation";
+import {
+  PdfUploadClient,
+  PdfUploadProgressState,
+  type PdfUploadExecutionHandle,
+} from "@/domain/editais/PdfUploadService";
 
 interface OrgaoItem {
   id: string;
@@ -112,7 +118,13 @@ export default function EditarEditalClient({
   const [msgErro, setMsgErro] = useState("");
   const [msgInfo, setMsgInfo] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const [enviandoPdf, setEnviandoPdf] = useState(false);
+  const [uploadPdfState, setUploadPdfState] = useState<PdfUploadProgressState>(() =>
+    PdfUploadProgressState.idle()
+  );
+  const substituirPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const activeUploadRef = useRef<
+    PdfUploadExecutionHandle<{ pdf_sha256: string; nome_arquivo: string; paginas: number }> | null
+  >(null);
   const [confirmacaoPendente, setConfirmacaoPendente] =
     useState<DeletionConfirmationRequest | null>(null);
 
@@ -161,36 +173,52 @@ export default function EditarEditalClient({
     }))
   );
 
+  const enviandoPdf = uploadPdfState.isBusy;
+
   async function handleSubstituirPdf(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
+    inputEl.value = "";
 
     setMsgErro("");
     setMsgInfo("");
-    setEnviandoPdf(true);
+
+    const client = new PdfUploadClient();
+    const handle = client.uploadAndAnalyze<{
+      pdf_sha256: string;
+      nome_arquivo: string;
+      paginas: number;
+    }>(file, (nextState) => {
+      setUploadPdfState(nextState);
+    });
+    activeUploadRef.current = handle;
+
     try {
-      const formData = new FormData();
-      formData.append("arquivo", file);
-      const resp = await fetch("/api/gestao/editais/upload-pdf", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setMsgErro(data?.detail || "Não foi possível validar o novo arquivo PDF.");
-        return;
-      }
+      const data = await handle.promise;
       setPdfSha256(data.pdf_sha256);
       setMostrarSplitPdf(true);
-      setMsgInfo(
+      const resumo =
         `Novo PDF carregado (${data.nome_arquivo} • ${data.paginas} págs.) e SHA-256 atualizado! ` +
-          `Os cargos e datas atuais foram preservados para não sobrescrever ajustes manuais.`
-      );
+        `Os cargos e datas atuais foram preservados para não sobrescrever ajustes manuais.`;
+      setUploadPdfState(PdfUploadProgressState.completed(file.name, file.size, resumo));
+      setMsgInfo(resumo);
     } catch {
-      setMsgErro("Falha de comunicação ao enviar o novo PDF.");
+      // O diagnóstico detalhado já é exibido no PdfUploadStatusBar inline
     } finally {
-      setEnviandoPdf(false);
-      e.target.value = "";
+      activeUploadRef.current = null;
+    }
+  }
+
+  function cancelarSubstituicaoPdf() {
+    activeUploadRef.current?.abort();
+    activeUploadRef.current = null;
+  }
+
+  function reabrirSubstituirPdf() {
+    if (substituirPdfInputRef.current && !enviandoPdf) {
+      substituirPdfInputRef.current.value = "";
+      substituirPdfInputRef.current.click();
     }
   }
 
@@ -466,10 +494,17 @@ export default function EditarEditalClient({
 
               <label
                 className="btn-outline-brand"
-                style={{ cursor: enviandoPdf ? "wait" : "pointer", display: "inline-block" }}
+                style={{
+                  cursor: enviandoPdf ? "wait" : "pointer",
+                  display: "inline-block",
+                  opacity: enviandoPdf ? 0.78 : 1,
+                }}
               >
-                {enviandoPdf ? "Validando PDF..." : "Substituir PDF Oficial (.pdf)"}
+                {enviandoPdf
+                  ? `Validando PDF (${uploadPdfState.percent}%)...`
+                  : "Substituir PDF Oficial (.pdf)"}
                 <input
+                  ref={substituirPdfInputRef}
                   type="file"
                   accept="application/pdf,.pdf"
                   disabled={enviandoPdf}
@@ -478,6 +513,15 @@ export default function EditarEditalClient({
                 />
               </label>
             </div>
+          </div>
+
+          <div style={{ marginBottom: uploadPdfState.phase !== "IDLE" ? "1.25rem" : 0 }}>
+            <PdfUploadStatusBar
+              state={uploadPdfState}
+              onCancel={cancelarSubstituicaoPdf}
+              onRetryPickFile={reabrirSubstituirPdf}
+              onDismiss={() => setUploadPdfState(PdfUploadProgressState.idle())}
+            />
           </div>
 
           {/* Bloco 1: Justificativa da Edição */}
