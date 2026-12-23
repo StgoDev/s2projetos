@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { resolveSecureCookieFlag } from "@/lib/cookie-security";
 import { STAFF_SESSION_COOKIE } from "@/lib/gestao-auth";
 
 export async function POST(request: Request) {
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     cookieStore.set(STAFF_SESSION_COOKIE, data.token, {
       httpOnly: true,
       sameSite: "strict",
-      secure: process.env.NODE_ENV === "production",
+      secure: resolveSecureCookieFlag(request),
       path: "/",
       maxAge: data.expires_in_seconds || 28800,
     });

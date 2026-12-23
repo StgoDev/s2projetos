@@ -1,0 +1,254 @@
+name: s2projetos
+
+services:
+  db:
+    build:
+      context: ./infra/docker/postgres
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      PGTZ: ${TZ:-America/Sao_Paulo}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_POSTGRES_PASSWORD}
+    volumes:
+      - s2_postgres_data:/var/lib/postgresql/data
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}
+    volumes:
+      - s2_redis_data:/data
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    build:
+      context: ./infra/docker/minio
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-s2minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_STRONG_MINIO_PASSWORD}
+    volumes:
+      - s2_minio_data:/data
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  minio-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      RUN_MIGRATIONS_ON_START: "false"
+      RUN_BOOTSTRAP_ON_START: "false"
+      RUN_SEED_INICIAL_ON_START: "false"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-s2minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_STRONG_MINIO_PASSWORD}
+      PRIVATE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+      AWS_NORMATIVE_EDITAIS_BUCKET_NAME: ${AWS_NORMATIVE_EDITAIS_BUCKET_NAME:-s2-editais-normativos}
+    command: ["python", "/app/scripts/init_minio_bucket.py"]
+    networks:
+      - s2_data_net
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: 2000
+    volumes:
+      - s2_mailpit_data:/data
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      ENABLE_DJANGO_SUPERADMIN: ${ENABLE_DJANGO_SUPERADMIN:-false}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-CHANGE_ME_STRONG_DJANGO_SECRET_KEY}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend,s2projetos.com.br,www.s2projetos.com.br}
+      DJANGO_CORS_ALLOWED_ORIGINS: ${DJANGO_CORS_ALLOWED_ORIGINS:-https://s2projetos.com.br,https://www.s2projetos.com.br}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-https://s2projetos.com.br,https://www.s2projetos.com.br}
+      AUDIT_HMAC_PEPPER: ${AUDIT_HMAC_PEPPER:-CHANGE_ME_STRONG_AUDIT_HMAC_PEPPER}
+      LGPD_FIELD_ENCRYPTION_KEY: ${LGPD_FIELD_ENCRYPTION_KEY:-CHANGE_ME_STRONG_LGPD_ENCRYPTION_KEY}
+      PAYMENT_WEBHOOK_HMAC_SECRET: ${PAYMENT_WEBHOOK_HMAC_SECRET:-CHANGE_ME_STRONG_WEBHOOK_HMAC_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_POSTGRES_PASSWORD}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      REDIS_CACHE_URL: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/2
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-s2minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_STRONG_MINIO_PASSWORD}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+      AWS_NORMATIVE_EDITAIS_BUCKET_NAME: ${AWS_NORMATIVE_EDITAIS_BUCKET_NAME:-s2-editais-normativos}
+      EMAIL_HOST: ${EMAIL_HOST:-mailpit}
+      EMAIL_PORT: ${EMAIL_PORT:-1025}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-false}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-nao-responda@s2projetos.com.br}
+      RUN_MIGRATIONS_ON_START: "true"
+      RUN_BOOTSTRAP_ON_START: "true"
+      RUN_SEED_INICIAL_ON_START: ${RUN_SEED_INICIAL_ON_START:-false}
+      BOOTSTRAP_GESTOR_USER: ${BOOTSTRAP_GESTOR_USER:-gestor.edital}
+      BOOTSTRAP_GESTOR_EMAIL: ${BOOTSTRAP_GESTOR_EMAIL:-gestor@s2projetos.com.br}
+      BOOTSTRAP_GESTOR_PASSWORD: ${BOOTSTRAP_GESTOR_PASSWORD:-}
+      BOOTSTRAP_HOMOLOGADOR_USER: ${BOOTSTRAP_HOMOLOGADOR_USER:-homologador}
+      BOOTSTRAP_HOMOLOGADOR_EMAIL: ${BOOTSTRAP_HOMOLOGADOR_EMAIL:-homologacao@s2projetos.com.br}
+      BOOTSTRAP_HOMOLOGADOR_PASSWORD: ${BOOTSTRAP_HOMOLOGADOR_PASSWORD:-}
+      BOOTSTRAP_AUDITOR_USER: ${BOOTSTRAP_AUDITOR_USER:-auditor}
+      BOOTSTRAP_AUDITOR_EMAIL: ${BOOTSTRAP_AUDITOR_EMAIL:-auditoria@s2projetos.com.br}
+      BOOTSTRAP_AUDITOR_PASSWORD: ${BOOTSTRAP_AUDITOR_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    networks:
+      - s2_data_net
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-CHANGE_ME_STRONG_DJANGO_SECRET_KEY}
+      AUDIT_HMAC_PEPPER: ${AUDIT_HMAC_PEPPER:-CHANGE_ME_STRONG_AUDIT_HMAC_PEPPER}
+      LGPD_FIELD_ENCRYPTION_KEY: ${LGPD_FIELD_ENCRYPTION_KEY:-CHANGE_ME_STRONG_LGPD_ENCRYPTION_KEY}
+      PAYMENT_WEBHOOK_HMAC_SECRET: ${PAYMENT_WEBHOOK_HMAC_SECRET:-CHANGE_ME_STRONG_WEBHOOK_HMAC_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_POSTGRES_PASSWORD}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      REDIS_CACHE_URL: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-CHANGE_ME_STRONG_REDIS_PASSWORD}@redis:6379/2
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-s2minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_STRONG_MINIO_PASSWORD}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+      AWS_NORMATIVE_EDITAIS_BUCKET_NAME: ${AWS_NORMATIVE_EDITAIS_BUCKET_NAME:-s2-editais-normativos}
+      EMAIL_HOST: ${EMAIL_HOST:-mailpit}
+      EMAIL_PORT: ${EMAIL_PORT:-1025}
+      RUN_MIGRATIONS_ON_START: "false"
+      RUN_BOOTSTRAP_ON_START: "false"
+      RUN_SEED_INICIAL_ON_START: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout=4"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 25s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      INTERNAL_API_BASE_URL: http://backend:8000/api/v1
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://s2projetos.com.br}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_HOST_PORT:-3000}:3000"
+    networks:
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+networks:
+  s2_edge_net:
+    driver: bridge
+  s2_data_net:
+    driver: bridge
+
+volumes:
+  s2_postgres_data:
+  s2_redis_data:
+  s2_minio_data:
+  s2_mailpit_data:
