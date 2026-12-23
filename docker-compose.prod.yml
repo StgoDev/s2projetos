@@ -2,9 +2,7 @@ name: s2projetos
 
 services:
   db:
-    build:
-      context: ./infra/docker/postgres
-      dockerfile: Dockerfile
+    image: postgres:16-alpine
     restart: unless-stopped
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
@@ -63,27 +61,6 @@ services:
       retries: 15
       start_period: 5s
 
-  minio-init:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    restart: "no"
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      RUN_MIGRATIONS_ON_START: "false"
-      RUN_BOOTSTRAP_ON_START: "false"
-      RUN_SEED_INICIAL_ON_START: "false"
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-s2minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_STRONG_MINIO_PASSWORD}
-      PRIVATE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
-      AWS_NORMATIVE_EDITAIS_BUCKET_NAME: ${AWS_NORMATIVE_EDITAIS_BUCKET_NAME:-s2-editais-normativos}
-    command: ["python", "/app/scripts/init_minio_bucket.py"]
-    networks:
-      - s2_data_net
-
   mailpit:
     image: axllent/mailpit:v1.22
     restart: unless-stopped
@@ -108,7 +85,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
-      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_DEBUG: ${DJANGO_PROD_DEBUG:-false}
       ENABLE_DJANGO_SUPERADMIN: ${ENABLE_DJANGO_SUPERADMIN:-false}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-CHANGE_ME_STRONG_DJANGO_SECRET_KEY}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend,s2projetos.com.br,www.s2projetos.com.br}
@@ -135,6 +112,7 @@ services:
       EMAIL_USE_TLS: ${EMAIL_USE_TLS:-false}
       EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-nao-responda@s2projetos.com.br}
+      RUN_MINIO_INIT_ON_START: "true"
       RUN_MIGRATIONS_ON_START: "true"
       RUN_BOOTSTRAP_ON_START: "true"
       RUN_SEED_INICIAL_ON_START: ${RUN_SEED_INICIAL_ON_START:-false}
@@ -154,8 +132,6 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
     networks:
       - s2_data_net
       - s2_edge_net
@@ -164,7 +140,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 25s
+      start_period: 30s
 
   worker:
     build:
@@ -174,7 +150,7 @@ services:
     command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
-      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_DEBUG: ${DJANGO_PROD_DEBUG:-false}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-CHANGE_ME_STRONG_DJANGO_SECRET_KEY}
       AUDIT_HMAC_PEPPER: ${AUDIT_HMAC_PEPPER:-CHANGE_ME_STRONG_AUDIT_HMAC_PEPPER}
       LGPD_FIELD_ENCRYPTION_KEY: ${LGPD_FIELD_ENCRYPTION_KEY:-CHANGE_ME_STRONG_LGPD_ENCRYPTION_KEY}
@@ -194,6 +170,7 @@ services:
       AWS_NORMATIVE_EDITAIS_BUCKET_NAME: ${AWS_NORMATIVE_EDITAIS_BUCKET_NAME:-s2-editais-normativos}
       EMAIL_HOST: ${EMAIL_HOST:-mailpit}
       EMAIL_PORT: ${EMAIL_PORT:-1025}
+      RUN_MINIO_INIT_ON_START: "false"
       RUN_MIGRATIONS_ON_START: "false"
       RUN_BOOTSTRAP_ON_START: "false"
       RUN_SEED_INICIAL_ON_START: "false"

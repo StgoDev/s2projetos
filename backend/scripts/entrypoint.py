@@ -12,6 +12,13 @@ def _env_flag(name: str) -> bool:
 
 
 def main() -> None:
+    if _env_flag("RUN_MINIO_INIT_ON_START"):
+        print(
+            "[entrypoint] RUN_MINIO_INIT_ON_START=true -> validando buckets privados MinIO...",
+            flush=True,
+        )
+        subprocess.run([sys.executable, "/app/scripts/init_minio_bucket.py"], check=True)
+
     if _env_flag("RUN_MIGRATIONS_ON_START"):
         print(
             "[entrypoint] RUN_MIGRATIONS_ON_START=true -> executando migrate --noinput...",

@@ -7,7 +7,7 @@ import os
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.db import connection, transaction
 
 from apps.accounts.models import RoleAssignment, SystemRole
 from apps.core_audit.models import AuditLogEntry
@@ -21,6 +21,12 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
+                cursor.execute("CREATE EXTENSION IF NOT EXISTS citext;")
+                cursor.execute("CREATE EXTENSION IF NOT EXISTS btree_gist;")
+
         created_groups = 0
         for role_code, _label in SystemRole.choices:
             _, created = Group.objects.get_or_create(name=role_code)

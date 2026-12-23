@@ -4,21 +4,34 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
 import boto3
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 
 def _provision_private_bucket(s3, endpoint: str, bucket: str) -> None:
-    try:
-        s3.head_bucket(Bucket=bucket)
-        print(f"[minio-init] Bucket '{bucket}' já existe.", flush=True)
-    except ClientError:
-        print(f"[minio-init] Criando bucket privado '{bucket}'...", flush=True)
-        s3.create_bucket(Bucket=bucket)
+    for attempt in range(1, 7):
+        try:
+            s3.head_bucket(Bucket=bucket)
+            print(f"[minio-init] Bucket '{bucket}' já existe.", flush=True)
+            break
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"404", "NoSuchBucket"}:
+                print(f"[minio-init] Criando bucket privado '{bucket}'...", flush=True)
+                s3.create_bucket(Bucket=bucket)
+                break
+            if attempt == 6:
+                raise
+            time.sleep(2)
+        except BotoCoreError:
+            if attempt == 6:
+                raise
+            time.sleep(2)
 
     try:
         s3.delete_bucket_policy(Bucket=bucket)
@@ -59,10 +72,22 @@ def _provision_private_bucket(s3, endpoint: str, bucket: str) -> None:
 
 
 def main() -> None:
-    endpoint = os.environ.get("MINIO_ENDPOINT", "http://minio:9000").rstrip("/")
-    access_key = os.environ.get("MINIO_ROOT_USER", "s2minioadmin")
-    secret_key = os.environ.get("MINIO_ROOT_PASSWORD", "CHANGE_ME_local_minio_pass_dev_only")
-    private_docs_bucket = os.environ.get("PRIVATE_BUCKET_NAME", "s2-docs-private")
+    endpoint = (
+        os.environ.get("MINIO_ENDPOINT")
+        or os.environ.get("AWS_S3_ENDPOINT_URL", "http://minio:9000")
+    ).rstrip("/")
+    access_key = (
+        os.environ.get("MINIO_ROOT_USER")
+        or os.environ.get("AWS_ACCESS_KEY_ID", "s2minioadmin")
+    )
+    secret_key = (
+        os.environ.get("MINIO_ROOT_PASSWORD")
+        or os.environ.get("AWS_SECRET_ACCESS_KEY", "CHANGE_ME_local_minio_pass_dev_only")
+    )
+    private_docs_bucket = (
+        os.environ.get("PRIVATE_BUCKET_NAME")
+        or os.environ.get("AWS_STORAGE_BUCKET_NAME", "s2-docs-private")
+    )
     normative_editais_bucket = os.environ.get(
         "AWS_NORMATIVE_EDITAIS_BUCKET_NAME",
         "s2-editais-normativos",
