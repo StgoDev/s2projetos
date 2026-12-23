@@ -5,8 +5,13 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
+import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
+import {
+  CertameSaveErrorInterpreter,
+  CertameSaveProgressState,
+} from "@/domain/editais/CertameSaveService";
 import { DeletionConfirmationRequest } from "@/domain/editais/DeletionConfirmation";
 import {
   PdfUploadClient,
@@ -148,6 +153,10 @@ export default function NovoEditalWizardClient({
   const [msgSucesso, setMsgSucesso] = useState("");
   const [msgErro, setMsgErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
+    CertameSaveProgressState.idle()
+  );
+  const saveFeedbackRef = useRef<HTMLDivElement | null>(null);
   const [uploadPdfState, setUploadPdfState] = useState<PdfUploadProgressState>(() =>
     PdfUploadProgressState.idle()
   );
@@ -416,59 +425,141 @@ export default function NovoEditalWizardClient({
     );
   }
 
+  function focarBarraDeSalvamento() {
+    requestAnimationFrame(() => {
+      saveFeedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
   async function criarRascunho(e: FormEvent) {
     e.preventDefault();
     setMsgErro("");
     setMsgSucesso("");
-
-    if (!orgaoId) {
-      setMsgErro("Cadastre ou selecione o Órgão Contratante antes de salvar o certame.");
-      return;
-    }
+    setSaveState(CertameSaveProgressState.validating());
+    focarBarraDeSalvamento();
 
     const metodosPagamento: string[] = [];
     if (aceitaBoleto) metodosPagamento.push("BOLETO");
     if (aceitaPix) metodosPagamento.push("PIX");
     if (aceitaGru) metodosPagamento.push("GRU");
     if (metodosPagamento.length === 0) {
-      setMsgErro("Selecione ao menos um método de pagamento aceito pelo edital.");
+      const fail = CertameSaveErrorInterpreter.fromValidation(
+        "Selecione ao menos um meio de pagamento permitido pelo edital (Boleto, PIX ou GRU).",
+        "Marque a caixa correspondente na seção 2.2 e clique em Salvar Rascunho novamente."
+      );
+      setMsgErro(fail.detail);
+      setSaveState(CertameSaveProgressState.failed(fail));
+      focarBarraDeSalvamento();
       return;
     }
 
     setOcupado(true);
     try {
-      const resp = await fetch("/api/gestao/proxy/editais/certames", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orgao_id: orgaoId,
-          codigo,
-          titulo,
-          numero_edital: numeroEdital,
-          modalidade_certame: modalidadeCertame,
-          validade_meses: validadeMeses,
-          metodos_pagamento_aceitos: metodosPagamento,
-          exige_titulos_na_inscricao: exigeTitulosInscricao,
-          contato_oficial_email: contatoEmail,
-          edital_pdf_sha256: pdfSha256,
-          cargos,
-          etapas_cronograma: etapas.map((et) => ({
-            codigo_etapa: et.codigo_etapa,
-            titulo: et.titulo,
-            inicio_em: datetimeLocalToSpIso(et.inicio_local),
-            fim_em: datetimeLocalToSpIso(et.fim_local),
-          })),
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setMsgErro(data?.detail || "Falha ao gravar o rascunho completo do certame.");
+      let orgaoIdEfetivo = orgaoId;
+
+      // Caso o PDF tenha sugerido um novo Órgão Contratante e o operador tenha ido direto ao botão Salvar Rascunho,
+      // vincula/cadastra automaticamente o órgão na mesma sequência com feedback visual!
+      if (!orgaoIdEfetivo || mostrarNovoOrgao) {
+        if (novoOrgNome.trim() && novoOrgSigla.trim() && novoOrgCnpj.replace(/\D/g, "").length === 14) {
+          setSaveState(CertameSaveProgressState.persistingOrg(novoOrgSigla.trim().toUpperCase()));
+          const orgResp = await fetch("/api/gestao/proxy/editais/orgaos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              nome: novoOrgNome,
+              sigla: novoOrgSigla,
+              cnpj: novoOrgCnpj,
+              uf: novoOrgUf,
+              esfera: novoOrgEsfera,
+            }),
+          });
+          const orgRaw = await orgResp.text();
+          if (!orgResp.ok) {
+            const orgFail = CertameSaveErrorInterpreter.fromHttpResponse(orgResp.status, orgRaw);
+            setMsgErro(orgFail.detail);
+            setSaveState(CertameSaveProgressState.failed(orgFail));
+            focarBarraDeSalvamento();
+            return;
+          }
+          const orgCreated = JSON.parse(orgRaw) as OrgaoItem;
+          setListaOrgaos((prev) =>
+            prev.some((o) => o.id === orgCreated.id) ? prev : [...prev, orgCreated]
+          );
+          setOrgaoId(orgCreated.id);
+          setMostrarNovoOrgao(false);
+          orgaoIdEfetivo = orgCreated.id;
+        }
+      }
+
+      if (!orgaoIdEfetivo) {
+        const fail = CertameSaveErrorInterpreter.fromValidation(
+          "O Órgão Contratante ainda não foi preenchido ou selecionado.",
+          "Suba à seção '2.1. Órgão Público Contratante', informe Nome, Sigla e CNPJ (14 dígitos) e clique em Salvar."
+        );
+        setMsgErro(fail.detail);
+        setSaveState(CertameSaveProgressState.failed(fail));
+        focarBarraDeSalvamento();
         return;
       }
+
+      setSaveState(CertameSaveProgressState.persistingCertame(cargos.length, etapas.length));
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+
+      let resp: Response;
+      let rawText = "";
+      try {
+        resp = await fetch("/api/gestao/proxy/editais/certames", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            orgao_id: orgaoIdEfetivo,
+            codigo,
+            titulo,
+            numero_edital: numeroEdital,
+            modalidade_certame: modalidadeCertame,
+            validade_meses: validadeMeses,
+            metodos_pagamento_aceitos: metodosPagamento,
+            exige_titulos_na_inscricao: exigeTitulosInscricao,
+            contato_oficial_email: contatoEmail,
+            edital_pdf_sha256: pdfSha256,
+            cargos,
+            etapas_cronograma: etapas.map((et) => ({
+              codigo_etapa: et.codigo_etapa,
+              titulo: et.titulo,
+              inicio_em: datetimeLocalToSpIso(et.inicio_local),
+              fim_em: datetimeLocalToSpIso(et.fim_local),
+            })),
+          }),
+        });
+        rawText = await resp.text();
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      if (!resp.ok) {
+        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(resp.status, rawText);
+        setMsgErro(httpFail.detail);
+        setSaveState(CertameSaveProgressState.failed(httpFail));
+        focarBarraDeSalvamento();
+        return;
+      }
+
+      const data = JSON.parse(rawText) as { codigo: string };
+      setSaveState(CertameSaveProgressState.redirecting(data.codigo));
+      setMsgSucesso(`Rascunho ${data.codigo} gravado com sucesso! Redirecionando para a lista...`);
 
       // Redireciona diretamente para a listagem destacando o novo edital criado!
       router.push(`/gestao/editais?criado=${encodeURIComponent(data.codigo)}`);
       router.refresh();
+    } catch (err) {
+      const isTimeout = err instanceof DOMException && err.name === "AbortError";
+      const netFail = CertameSaveErrorInterpreter.fromNetworkOrTimeout(isTimeout);
+      setMsgErro(netFail.detail);
+      setSaveState(CertameSaveProgressState.failed(netFail));
+      focarBarraDeSalvamento();
     } finally {
       setOcupado(false);
     }
@@ -1143,11 +1234,28 @@ export default function NovoEditalWizardClient({
             />
           ))}
 
-          <div className="form-actions-bar" style={{ marginTop: "1.25rem" }}>
-            <button type="submit" className="btn-solid-brand" disabled={ocupado}>
-              {ocupado
-                ? "Gravando Rascunho Completo..."
-                : `Salvar Rascunho (${cargos.length} Cargo(s) e ${etapas.length} Etapa(s)) e Ir para Lista`}
+          <div ref={saveFeedbackRef}>
+            <CertameSaveStatusBar
+              state={saveState}
+              onDismiss={() => setSaveState(CertameSaveProgressState.idle())}
+            />
+          </div>
+
+          <div className="form-actions-bar" style={{ marginTop: "1rem" }}>
+            <button
+              type="submit"
+              className="btn-solid-brand"
+              disabled={ocupado || saveState.isBusy}
+              style={{
+                cursor: ocupado || saveState.isBusy ? "wait" : "pointer",
+                opacity: ocupado || saveState.isBusy ? 0.82 : 1,
+              }}
+            >
+              {saveState.phase === "REDIRECTING"
+                ? "✓ Rascunho Salvo! Abrindo Lista de Editais..."
+                : ocupado || saveState.isBusy
+                  ? `Salvando Rascunho (${saveState.percent}%)...`
+                  : `Salvar Rascunho (${cargos.length} Cargo(s) e ${etapas.length} Etapa(s)) e Ir para Lista`}
             </button>
             <Link href="/gestao/editais" className="btn-outline-brand">
               Cancelar e Voltar à Lista

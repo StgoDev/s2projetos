@@ -351,10 +351,7 @@ def _serialize_certame_gestao(c: Certame) -> CertameGestaoOut:
     insc_aberta = any(
         et.codigo_etapa == "INSCRICAO" and et.is_open(now) for et in etapas_list
     )
-    has_pdf = bool(
-        c.edital_pdf_sha256
-        and _resolve_pdf_bytes(c.edital_pdf_sha256, c.edital_pdf_key) is not None
-    )
+    has_pdf = bool(c.edital_pdf_sha256 and len(c.edital_pdf_sha256.strip()) == 64)
 
     cargos_out: list[CargoGestaoOut] = []
     for cg in cargos:
@@ -603,7 +600,8 @@ def criar_orgao_contratante(request: HttpRequest, payload: OrgaoCreateIn):
             existing.save()
             orgao = existing
         else:
-            raise HttpError(409, "Já existe órgão contratante ativo cadastrado com este CNPJ.")
+            # Idempotência amigável no fluxo PDF-First: reutiliza o órgão ativo com mesmo CNPJ
+            return Status(201, _serialize_orgao(existing))
     else:
         orgao = OrgaoContratante.objects.create(
             nome=payload.nome.strip(),

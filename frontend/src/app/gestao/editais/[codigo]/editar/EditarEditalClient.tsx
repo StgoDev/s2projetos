@@ -5,8 +5,13 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
+import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
+import {
+  CertameSaveErrorInterpreter,
+  CertameSaveProgressState,
+} from "@/domain/editais/CertameSaveService";
 import { DeletionConfirmationRequest } from "@/domain/editais/DeletionConfirmation";
 import {
   PdfUploadClient,
@@ -118,6 +123,10 @@ export default function EditarEditalClient({
   const [msgErro, setMsgErro] = useState("");
   const [msgInfo, setMsgInfo] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
+    CertameSaveProgressState.idle()
+  );
+  const saveFeedbackRef = useRef<HTMLDivElement | null>(null);
   const [uploadPdfState, setUploadPdfState] = useState<PdfUploadProgressState>(() =>
     PdfUploadProgressState.idle()
   );
@@ -296,77 +305,115 @@ export default function EditarEditalClient({
     );
   }
 
+  function focarBarraDeSalvamento() {
+    requestAnimationFrame(() => {
+      saveFeedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
   async function salvarEdicao(e: FormEvent) {
     e.preventDefault();
     setMsgErro("");
     setMsgInfo("");
+    setSaveState(CertameSaveProgressState.validating());
+    focarBarraDeSalvamento();
 
     const metodosPagamento: string[] = [];
     if (aceitaBoleto) metodosPagamento.push("BOLETO");
     if (aceitaPix) metodosPagamento.push("PIX");
     if (aceitaGru) metodosPagamento.push("GRU");
     if (metodosPagamento.length === 0) {
-      setMsgErro("Selecione ao menos um meio de pagamento permitido.");
+      const fail = CertameSaveErrorInterpreter.fromValidation(
+        "Selecione ao menos um meio de pagamento permitido.",
+        "Marque Boleto, PIX ou GRU na seção 1 e clique em Salvar novamente."
+      );
+      setMsgErro(fail.detail);
+      setSaveState(CertameSaveProgressState.failed(fail));
+      focarBarraDeSalvamento();
       return;
     }
 
     if (!ehRascunho && motivoEdicao.trim().length < 10) {
-      setMsgErro(
-        "Como este edital já está publicado, informe a justificativa/fundamentação da alteração (mínimo de 10 caracteres)."
+      const fail = CertameSaveErrorInterpreter.fromValidation(
+        "Como este edital já está publicado, informe a justificativa/fundamentação da alteração (mínimo de 10 caracteres).",
+        "Preencha o campo 'Motivo / Fundamentação da Edição' no topo do formulário."
       );
+      setMsgErro(fail.detail);
+      setSaveState(CertameSaveProgressState.failed(fail));
+      focarBarraDeSalvamento();
       return;
     }
 
     setOcupado(true);
+    setSaveState(CertameSaveProgressState.persistingCertame(cargos.length, etapas.length));
     try {
-      const resp = await fetch(
-        `/api/gestao/proxy/editais/certames/${encodeURIComponent(certame.codigo)}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orgao_id: orgaoId,
-            titulo,
-            numero_edital: numeroEdital,
-            modalidade_certame: modalidadeCertame,
-            validade_meses: validadeMeses,
-            metodos_pagamento_aceitos: metodosPagamento,
-            exige_titulos_na_inscricao: exigeTitulosInscricao,
-            contato_oficial_email: contatoEmail,
-            edital_pdf_sha256: pdfSha256,
-            motivo: motivoEdicao,
-            expected_updated_at: certame.updated_at,
-            cargos: cargos.map((cg) => ({
-              codigo: cg.codigo,
-              nome: cg.nome,
-              escolaridade: cg.escolaridade,
-              carga_horaria: cg.carga_horaria,
-              remuneracao_inicial: cg.remuneracao_inicial,
-              taxa_inscricao: cg.taxa_inscricao,
-              vagas_ac: cg.vagas_ac,
-              vagas_pcd: cg.vagas_pcd,
-              vagas_ppp: cg.vagas_ppp,
-              cadastro_reserva: cg.cadastro_reserva,
-              possui_cadastro_reserva: cg.possui_cadastro_reserva,
-            })),
-            etapas_cronograma: etapas.map((et) => ({
-              codigo_etapa: et.codigo_etapa,
-              titulo: et.titulo,
-              inicio_em: datetimeLocalToSpIso(et.inicio_local),
-              fim_em: datetimeLocalToSpIso(et.fim_local),
-            })),
-          }),
-        }
-      );
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+      let resp: Response;
+      let rawText = "";
+      try {
+        resp = await fetch(
+          `/api/gestao/proxy/editais/certames/${encodeURIComponent(certame.codigo)}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              orgao_id: orgaoId,
+              titulo,
+              numero_edital: numeroEdital,
+              modalidade_certame: modalidadeCertame,
+              validade_meses: validadeMeses,
+              metodos_pagamento_aceitos: metodosPagamento,
+              exige_titulos_na_inscricao: exigeTitulosInscricao,
+              contato_oficial_email: contatoEmail,
+              edital_pdf_sha256: pdfSha256,
+              motivo: motivoEdicao,
+              expected_updated_at: certame.updated_at,
+              cargos: cargos.map((cg) => ({
+                codigo: cg.codigo,
+                nome: cg.nome,
+                escolaridade: cg.escolaridade,
+                carga_horaria: cg.carga_horaria,
+                remuneracao_inicial: cg.remuneracao_inicial,
+                taxa_inscricao: cg.taxa_inscricao,
+                vagas_ac: cg.vagas_ac,
+                vagas_pcd: cg.vagas_pcd,
+                vagas_ppp: cg.vagas_ppp,
+                cadastro_reserva: cg.cadastro_reserva,
+                possui_cadastro_reserva: cg.possui_cadastro_reserva,
+              })),
+              etapas_cronograma: etapas.map((et) => ({
+                codigo_etapa: et.codigo_etapa,
+                titulo: et.titulo,
+                inicio_em: datetimeLocalToSpIso(et.inicio_local),
+                fim_em: datetimeLocalToSpIso(et.fim_local),
+              })),
+            }),
+          }
+        );
+        rawText = await resp.text();
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
 
-      const data = await resp.json();
       if (!resp.ok) {
-        setMsgErro(data?.detail || "Não foi possível salvar as alterações do edital.");
+        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(resp.status, rawText);
+        setMsgErro(httpFail.detail);
+        setSaveState(CertameSaveProgressState.failed(httpFail));
+        focarBarraDeSalvamento();
         return;
       }
 
+      setSaveState(CertameSaveProgressState.redirecting(certame.codigo));
       router.push(`/gestao/editais?editado=${encodeURIComponent(certame.codigo)}`);
       router.refresh();
+    } catch (err) {
+      const isTimeout = err instanceof DOMException && err.name === "AbortError";
+      const netFail = CertameSaveErrorInterpreter.fromNetworkOrTimeout(isTimeout);
+      setMsgErro(netFail.detail);
+      setSaveState(CertameSaveProgressState.failed(netFail));
+      focarBarraDeSalvamento();
     } finally {
       setOcupado(false);
     }
@@ -901,13 +948,30 @@ export default function EditarEditalClient({
             />
           ))}
 
-          <div className="form-actions-bar" style={{ marginTop: "1.25rem" }}>
-            <button type="submit" className="btn-solid-brand" disabled={ocupado}>
-              {ocupado
-                ? "Calculando Diff e Gravando Histórico..."
-                : ehRascunho
-                  ? "Salvar Alterações do Rascunho e Registrar Histórico"
-                  : `Salvar Nova Versão (v${certame.versao_vigente + 1}) e Registrar Histórico`}
+          <div ref={saveFeedbackRef}>
+            <CertameSaveStatusBar
+              state={saveState}
+              onDismiss={() => setSaveState(CertameSaveProgressState.idle())}
+            />
+          </div>
+
+          <div className="form-actions-bar" style={{ marginTop: "1rem" }}>
+            <button
+              type="submit"
+              className="btn-solid-brand"
+              disabled={ocupado || saveState.isBusy}
+              style={{
+                cursor: ocupado || saveState.isBusy ? "wait" : "pointer",
+                opacity: ocupado || saveState.isBusy ? 0.82 : 1,
+              }}
+            >
+              {saveState.phase === "REDIRECTING"
+                ? "✓ Alterações Salvas! Abrindo Lista..."
+                : ocupado || saveState.isBusy
+                  ? `Salvando Alterações (${saveState.percent}%)...`
+                  : ehRascunho
+                    ? "Salvar Alterações do Rascunho e Registrar Histórico"
+                    : `Salvar Nova Versão (v${certame.versao_vigente + 1}) e Registrar Histórico`}
             </button>
             <Link href="/gestao/editais" className="btn-outline-brand">
               Cancelar
