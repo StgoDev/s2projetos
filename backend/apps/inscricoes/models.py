@@ -1,0 +1,445 @@
+"""Módulo 3 (`inscricoes`): Candidatos (LGPD), Inscrições, Isenção, PcD e Uploads Privados."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.db import models, transaction
+from django.utils import timezone
+
+from apps.accounts.models import SystemRole
+from apps.core_audit.lgpd import (
+    build_opaque_s3_key,
+    decrypt_sensitive_text,
+    encrypt_sensitive_text,
+    hash_cpf_lookup,
+    mask_cpf,
+    validate_cpf_digits,
+    validate_upload_magic_bytes,
+)
+from apps.core_audit.models import AuditLogEntry, SoftArchiveAuditModel
+from apps.editais.models import Cargo, Certame, EtapaCronograma, ModalidadeVaga
+
+
+class CandidatoProfile(SoftArchiveAuditModel):
+    """Cadastro do candidato com CPF indexado por HMAC, criptografia Fernet e rotina LGPD."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="candidato_profile",
+    )
+    nome_completo = models.CharField(max_length=200)
+    nome_social = models.CharField(max_length=200, blank=True, default="")
+    email = models.EmailField(db_index=True)
+    cpf_hash = models.CharField(max_length=64, unique=True, editable=False)
+    cpf_encrypted = models.TextField(editable=False)
+    cpf_mascarado = models.CharField(max_length=16, editable=False)
+    data_nascimento = models.DateField()
+    dados_medicos_encrypted = models.TextField(blank=True, default="", editable=False)
+
+    class Meta:
+        db_table = "inscricoes_candidato_profile"
+
+    def __str__(self) -> str:
+        return f"{self.nome_exibicao} ({self.cpf_mascarado})"
+
+    @property
+    def nome_exibicao(self) -> str:
+        return self.nome_social.strip() or self.nome_completo
+
+    def save(self, *args, **kwargs):
+        if self.nome_completo:
+            self.nome_completo = " ".join(self.nome_completo.split()).upper()
+        if self.nome_social:
+            self.nome_social = " ".join(self.nome_social.split()).upper()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def criar_com_cpf(
+        cls,
+        *,
+        nome_completo: str,
+        cpf: str,
+        email: str,
+        data_nascimento: date,
+        nome_social: str = "",
+        dados_medicos: str = "",
+        user=None,
+    ) -> CandidatoProfile:
+        clean_cpf = validate_cpf_digits(cpf)
+        return cls.objects.create(
+            user=user,
+            nome_completo=" ".join(nome_completo.split()).upper(),
+            nome_social=" ".join(nome_social.split()).upper(),
+            email=email.strip().lower(),
+            cpf_hash=hash_cpf_lookup(clean_cpf),
+            cpf_encrypted=encrypt_sensitive_text(clean_cpf),
+            cpf_mascarado=mask_cpf(clean_cpf),
+            data_nascimento=data_nascimento,
+            dados_medicos_encrypted=encrypt_sensitive_text(dados_medicos),
+        )
+
+    def revelar_cpf_autorizado(self, *, actor_role: str) -> str:
+        allowed = {
+            SystemRole.RH_ORGAO,
+            SystemRole.AUDITOR_CONTROLE_INTERNO,
+            SystemRole.FINANCEIRO,
+        }
+        if actor_role not in allowed:
+            raise PermissionDenied("Papel não autorizado a descriptografar CPF completo.")
+        return decrypt_sensitive_text(self.cpf_encrypted)
+
+    @transaction.atomic
+    def anonimizar_pos_retencao_legal(self, *, actor_id: str, actor_role: str) -> None:
+        token = f"ANON-{uuid.uuid4().hex[:12]}"
+        self.nome_completo = f"TITULAR ANONIMIZADO {token}"
+        self.nome_social = ""
+        self.email = f"{token.lower()}@anonimizado.s2projetos.invalid"
+        self.cpf_encrypted = ""
+        self.cpf_mascarado = "***.***.***-**"
+        self.dados_medicos_encrypted = ""
+        self.anonymized_at = timezone.now()
+        self.save()
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="CANDIDATE_LGPD_ANONYMIZED",
+            entity_type="CandidatoProfile",
+            entity_id=str(self.pk),
+            diff_payload={"anonymized_token": token},
+        )
+
+
+class InscricaoStatus(models.TextChoices):
+    AGUARDANDO_PAGAMENTO = "AGUARDANDO_PAGAMENTO", "Aguardando Pagamento"
+    ISENCAO_EM_ANALISE = "ISENCAO_EM_ANALISE", "Isenção em Análise"
+    CONFIRMADA = "CONFIRMADA", "Inscrição Homologada/Confirmada"
+    INDEFERIDA = "INDEFERIDA", "Indeferida"
+    CANCELADA = "CANCELADA", "Cancelada"
+    AUSENTE_ELIMINADO = "AUSENTE_ELIMINADO", "Ausente / Eliminado"
+
+
+class StatusAnalise(models.TextChoices):
+    PENDENTE = "PENDENTE", "Pendente"
+    DEFERIDO = "DEFERIDO", "Deferido"
+    INDEFERIDO = "INDEFERIDO", "Indeferido"
+
+
+class Inscricao(SoftArchiveAuditModel):
+    protocolo = models.CharField(max_length=36, unique=True, db_index=True)
+    certame = models.ForeignKey(Certame, on_delete=models.PROTECT, related_name="inscricoes")
+    cargo = models.ForeignKey(Cargo, on_delete=models.PROTECT, related_name="inscricoes")
+    candidato = models.ForeignKey(
+        CandidatoProfile,
+        on_delete=models.PROTECT,
+        related_name="inscricoes",
+    )
+    modalidade_solicitada = models.CharField(
+        max_length=20,
+        choices=ModalidadeVaga.choices,
+        default=ModalidadeVaga.AMPLA_CONCORRENCIA,
+    )
+    concorre_pcd = models.BooleanField(default=False)
+    concorre_cotas_raciais = models.BooleanField(default=False)
+    pcd_deferido = models.BooleanField(default=False)
+    cota_racial_deferida = models.BooleanField(default=False)
+    respostas_formulario = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=32,
+        choices=InscricaoStatus.choices,
+        default=InscricaoStatus.AGUARDANDO_PAGAMENTO,
+        db_index=True,
+    )
+    cci_storage_key = models.CharField(max_length=255, blank=True, default="")
+    cci_sha256 = models.CharField(max_length=64, blank=True, default="")
+    cci_emitido_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "inscricoes_inscricao"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["certame", "cargo", "candidato"],
+                name="uniq_candidato_cargo_no_certame",
+            ),
+        ]
+
+    @classmethod
+    @transaction.atomic
+    def realizar_inscricao(
+        cls,
+        *,
+        certame: Certame,
+        cargo: Cargo,
+        candidato: CandidatoProfile,
+        modalidade_solicitada: str = ModalidadeVaga.AMPLA_CONCORRENCIA,
+        solicitar_isencao: bool = False,
+        respostas_formulario: dict | None = None,
+        actor_id: str,
+        correlation_id: str = "",
+        now_override=None,
+    ) -> Inscricao:
+        if cargo.certame_id != certame.pk:
+            raise ValidationError("O cargo informado não pertence ao certame selecionado.")
+
+        etapa = (
+            EtapaCronograma.objects.filter(
+                certame=certame,
+                codigo_etapa="INSCRICAO",
+                superseded_by__isnull=True,
+                archived_at__isnull=True,
+            )
+            .order_by("-inicio_em")
+            .first()
+        )
+        ref_now = now_override or timezone.now()
+        if etapa is None or not etapa.is_open(ref_now):
+            raise ValidationError("Fora da janela oficial de inscrições deste certame.")
+
+        initial_status = (
+            InscricaoStatus.ISENCAO_EM_ANALISE
+            if solicitar_isencao
+            else InscricaoStatus.AGUARDANDO_PAGAMENTO
+        )
+        protocolo = f"INSC-{certame.codigo}-{uuid.uuid4().hex[:10].upper()}"
+        inscricao = cls.objects.create(
+            protocolo=protocolo,
+            certame=certame,
+            cargo=cargo,
+            candidato=candidato,
+            modalidade_solicitada=modalidade_solicitada,
+            concorre_pcd=(modalidade_solicitada == ModalidadeVaga.PCD),
+            concorre_cotas_raciais=(
+                modalidade_solicitada
+                in {
+                    ModalidadeVaga.NEGROS_PPP,
+                    ModalidadeVaga.INDIGENAS,
+                    ModalidadeVaga.QUILOMBOLAS,
+                }
+            ),
+            respostas_formulario=respostas_formulario or {},
+            status=initial_status,
+        )
+
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=SystemRole.CANDIDATO,
+            action="INSCRICAO_CREATED",
+            entity_type="Inscricao",
+            entity_id=str(inscricao.pk),
+            correlation_id=correlation_id,
+            diff_payload={
+                "protocolo": protocolo,
+                "cargo_codigo": cargo.codigo,
+                "modalidade": modalidade_solicitada,
+                "status": initial_status,
+            },
+        )
+        return inscricao
+
+
+class SolicitacaoIsencao(SoftArchiveAuditModel):
+    inscricao = models.OneToOneField(
+        Inscricao,
+        on_delete=models.PROTECT,
+        related_name="solicitacao_isencao",
+    )
+    hipotese_legal = models.CharField(max_length=80)
+    status = models.CharField(
+        max_length=20,
+        choices=StatusAnalise.choices,
+        default=StatusAnalise.PENDENTE,
+    )
+    parecer = models.TextField(blank=True, default="")
+    analisado_por_id = models.CharField(max_length=64, blank=True, default="")
+    analisado_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "inscricoes_solicitacao_isencao"
+
+    @transaction.atomic
+    def decidir(
+        self,
+        *,
+        deferido: bool,
+        parecer: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> None:
+        locked_insc = Inscricao.objects.select_for_update().get(pk=self.inscricao_id)
+        self.status = StatusAnalise.DEFERIDO if deferido else StatusAnalise.INDEFERIDO
+        self.parecer = parecer
+        self.analisado_por_id = actor_id
+        self.analisado_em = timezone.now()
+        self.save()
+
+        locked_insc.status = (
+            InscricaoStatus.CONFIRMADA if deferido else InscricaoStatus.AGUARDANDO_PAGAMENTO
+        )
+        locked_insc.save(update_fields=["status", "updated_at"])
+
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="ISENCAO_DECIDED",
+            entity_type="SolicitacaoIsencao",
+            entity_id=str(self.pk),
+            diff_payload={"status": self.status, "inscricao_id": str(locked_insc.pk)},
+        )
+
+
+class AtendimentoEspecializado(SoftArchiveAuditModel):
+    inscricao = models.ForeignKey(
+        Inscricao,
+        on_delete=models.PROTECT,
+        related_name="atendimentos_especializados",
+    )
+    tipo_recurso = models.CharField(max_length=120)
+    descricao_necessidade_encrypted = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=20,
+        choices=StatusAnalise.choices,
+        default=StatusAnalise.PENDENTE,
+    )
+    parecer = models.TextField(blank=True, default="")
+    analisado_por_id = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        db_table = "inscricoes_atendimento_especializado"
+
+
+class CategoriaDocumento(models.TextChoices):
+    IDENTIDADE = "IDENTIDADE", "Documento Civil de Identificação"
+    ISENCAO_CADUNICO = "ISENCAO_CADUNICO", "Comprovante de Isenção / CadÚnico"
+    LAUDO_MEDICO_PCD = "LAUDO_MEDICO_PCD", "Laudo Médico Biopsicossocial (PcD)"
+    HETEROIDENTIFICACAO = "HETEROIDENTIFICACAO", "Mídia de Heteroidentificação"
+    TITULOS = "TITULOS", "Comprovante de Prova de Títulos"
+    RECURSO = "RECURSO", "Anexo Fundamentado de Recurso"
+
+
+SENSITIVE_DOC_CATEGORIES = frozenset(
+    {
+        CategoriaDocumento.ISENCAO_CADUNICO,
+        CategoriaDocumento.LAUDO_MEDICO_PCD,
+        CategoriaDocumento.HETEROIDENTIFICACAO,
+    }
+)
+
+
+class DocumentoCandidato(SoftArchiveAuditModel):
+    """Metadado de artefato armazenado exclusivamente no bucket privado `s2-docs-private`."""
+
+    inscricao = models.ForeignKey(
+        Inscricao,
+        on_delete=models.PROTECT,
+        related_name="documentos",
+    )
+    categoria = models.CharField(max_length=32, choices=CategoriaDocumento.choices)
+    eh_dado_sensivel = models.BooleanField(default=False, db_index=True)
+    storage_key = models.CharField(max_length=255, unique=True, editable=False)
+    content_type = models.CharField(max_length=64, editable=False)
+    tamanho_bytes = models.PositiveIntegerField(editable=False)
+    arquivo_sha256 = models.CharField(max_length=64, editable=False)
+    enviado_por_id = models.CharField(max_length=64, editable=False)
+
+    class Meta:
+        db_table = "inscricoes_documento_candidato"
+
+    @classmethod
+    @transaction.atomic
+    def armazenar_upload_privado(
+        cls,
+        *,
+        inscricao: Inscricao,
+        categoria: str,
+        file_bytes: bytes,
+        actor_id: str,
+        actor_role: str = SystemRole.CANDIDATO,
+        persist_to_storage: bool = True,
+    ) -> DocumentoCandidato:
+        mime_type, ext, sha256_hex = validate_upload_magic_bytes(file_bytes)
+        opaque_key = build_opaque_s3_key(
+            certame_id=str(inscricao.certame_id),
+            category=categoria,
+            ext=ext,
+        )
+        if persist_to_storage:
+            default_storage.save(opaque_key, ContentFile(file_bytes))
+
+        is_sensitive = categoria in SENSITIVE_DOC_CATEGORIES
+        doc = cls.objects.create(
+            inscricao=inscricao,
+            categoria=categoria,
+            eh_dado_sensivel=is_sensitive,
+            storage_key=opaque_key,
+            content_type=mime_type,
+            tamanho_bytes=len(file_bytes),
+            arquivo_sha256=sha256_hex,
+            enviado_por_id=actor_id,
+        )
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="DOCUMENT_UPLOADED_PRIVATE",
+            entity_type="DocumentoCandidato",
+            entity_id=str(doc.pk),
+            after_hash=sha256_hex,
+            diff_payload={
+                "inscricao_id": str(inscricao.pk),
+                "categoria": categoria,
+                "eh_dado_sensivel": is_sensitive,
+                "tamanho_bytes": len(file_bytes),
+                "sha256": sha256_hex,
+            },
+        )
+        return doc
+
+    @transaction.atomic
+    def gerar_url_acesso_auditado(
+        self,
+        *,
+        actor_id: str,
+        actor_role: str,
+        actor_candidato_id: uuid.UUID | None = None,
+    ) -> str:
+        """Valida RBAC/anti-IDOR, grava auditoria de leitura e retorna URL pré-assinada curta."""
+        is_owner = (
+            actor_candidato_id is not None
+            and actor_candidato_id == self.inscricao.candidato_id
+        )
+
+        if actor_role == SystemRole.CANDIDATO and not is_owner:
+            raise PermissionDenied("Acesso bloqueado (anti-IDOR): documento pertence a outro CPF.")
+
+        if self.eh_dado_sensivel and not is_owner:
+            allowed_sensitive_roles = {
+                SystemRole.PERICIA_PCD,
+                SystemRole.COMISSAO_COTAS,
+                SystemRole.AUDITOR_CONTROLE_INTERNO,
+            }
+            if actor_role not in allowed_sensitive_roles:
+                raise PermissionDenied(
+                    "Acesso a laudo/dado sensível restrito à perícia, comissão ou titular (LGPD)."
+                )
+
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="DOCUMENT_ACCESSED",
+            entity_type="DocumentoCandidato",
+            entity_id=str(self.pk),
+            after_hash=self.arquivo_sha256,
+            diff_payload={
+                "categoria": self.categoria,
+                "eh_dado_sensivel": self.eh_dado_sensivel,
+                "ttl_seconds": settings.AWS_QUERYSTRING_EXPIRE,
+            },
+        )
+        return default_storage.url(self.storage_key)

@@ -1,0 +1,11 @@
+{
+  "name": "s2projetos-agents",
+  "displayName": "s2projetos.com.br — Domain Subagents",
+  "version": "1.0.0",
+  "description": "Papéis especializados de engenharia, conformidade jurídico-administrativa/LGPD e segurança para a plataforma de concursos públicos s2projetos.com.br.",
+  "suggestedPrompts": [
+    "Valide com o architect-legal se este fluxo de recursos e heteroidentificação cumpre LGPD e segregação de funções",
+    "Peça ao backend-django para modelar o snapshot imutável de classificação com testes de desempate",
+    "Acione o qa-security para auditar IDOR, uploads em s2-docs-private e concorrência nos webhooks"
+  ]
+}

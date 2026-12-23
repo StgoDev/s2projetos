@@ -1,0 +1,466 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+import CandidatoAuthTabs from "./CandidatoAuthTabs";
+import CandidatoLogoutButton from "./CandidatoLogoutButton";
+import DocumentoUploadBox from "./DocumentoUploadBox";
+
+export const dynamic = "force-dynamic";
+
+const SESSION_COOKIE = "s2_candidato_session";
+
+interface CandidatoPerfil {
+  id: string;
+  nome_exibicao: string;
+  nome_completo: string;
+  nome_social: string;
+  cpf_mascarado: string;
+  email: string;
+  data_nascimento: string;
+}
+
+interface CobrancaResumo {
+  nosso_numero: string;
+  txid_pix: string;
+  metodo: string;
+  valor_nominal: string;
+  status: string;
+  vencimento_em: string;
+}
+
+interface DocumentoEnviado {
+  id: string;
+  categoria: string;
+  tamanho_bytes: number;
+  arquivo_sha256: string;
+  created_at: string;
+}
+
+interface MinhaInscricao {
+  id: string;
+  protocolo: string;
+  certame_codigo: string;
+  certame_slug: string;
+  certame_titulo: string;
+  orgao_sigla: string;
+  cargo_codigo: string;
+  cargo_nome: string;
+  taxa_inscricao: string;
+  modalidade_solicitada: string;
+  status: string;
+  isencao_status: string;
+  exige_titulos_na_inscricao: boolean;
+  metodos_pagamento_aceitos: string[];
+  cci_sha256: string;
+  created_at: string;
+  cobranca: CobrancaResumo | null;
+  documentos: DocumentoEnviado[];
+}
+
+interface PainelCandidatoResponse {
+  candidato: CandidatoPerfil;
+  inscricoes: MinhaInscricao[];
+}
+
+interface EditalAberto {
+  codigo: string;
+  slug: string;
+  titulo: string;
+  orgao_nome: string;
+  orgao_sigla: string;
+  numero_edital: string;
+  metodos_pagamento_aceitos: string[];
+  exige_titulos_na_inscricao: boolean;
+  inscricoes_ate: string;
+  cargos: {
+    codigo: string;
+    nome: string;
+    escolaridade: string;
+    carga_horaria: string;
+    remuneracao_inicial: string;
+    taxa_inscricao: string;
+    vagas_imediatas: number;
+    cadastro_reserva: number;
+  }[];
+}
+
+interface ProtocoloPublico {
+  protocolo: string;
+  certame_codigo: string;
+  cargo_codigo: string;
+  candidato_nome: string;
+  cpf_mascarado: string;
+  modalidade_solicitada: string;
+  status: string;
+  cci_sha256: string;
+}
+
+async function carregarPainelAutenticado(token: string): Promise<PainelCandidatoResponse | null> {
+  const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+  try {
+    const resp = await fetch(`${baseUrl}/inscricoes/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    return (await resp.json()) as PainelCandidatoResponse;
+  } catch {
+    return null;
+  }
+}
+
+async function carregarEditaisAbertos(): Promise<EditalAberto[]> {
+  const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+  try {
+    const resp = await fetch(`${baseUrl}/inscricoes/editais-abertos`, {
+      cache: "no-store",
+    });
+    if (!resp.ok) {
+      return [];
+    }
+    return (await resp.json()) as EditalAberto[];
+  } catch {
+    return [];
+  }
+}
+
+async function buscarProtocoloRapido(protocolo: string): Promise<ProtocoloPublico | null> {
+  const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+  try {
+    const resp = await fetch(
+      `${baseUrl}/inscricoes/protocolo/${encodeURIComponent(protocolo.trim())}`,
+      { cache: "no-store" }
+    );
+    if (!resp.ok) {
+      return null;
+    }
+    return (await resp.json()) as ProtocoloPublico;
+  } catch {
+    return null;
+  }
+}
+
+export default async function CandidatoPortalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    protocolo?: string;
+    novo_protocolo?: string;
+    inscrever?: string;
+  }>;
+}) {
+  const params = await searchParams;
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value || "";
+
+  const [painel, editaisAbertos, protocoloConsultado] = await Promise.all([
+    token ? carregarPainelAutenticado(token) : Promise.resolve(null),
+    carregarEditaisAbertos(),
+    params.protocolo ? buscarProtocoloRapido(params.protocolo) : Promise.resolve(null),
+  ]);
+
+  if (!painel) {
+    return (
+      <section aria-labelledby="titulo-area-candidato">
+        <div className="section-header">
+          <span className="section-eyebrow">Portal do Candidato</span>
+          <h1 id="titulo-area-candidato" className="section-title">
+            Cadastro, Inscrições e Acompanhamento
+          </h1>
+          <p className="section-lead">
+            Crie seu cadastro único ou acesse sua conta para se inscrever nos editais abertos,
+            emitir boleto/pagamento, anexar Prova de Títulos e acompanhar seus protocolos.
+          </p>
+        </div>
+
+        {params.inscrever ? (
+          <div className="alert-success" role="status" aria-live="polite">
+            <strong>Quase lá!</strong> Identifique-se ou crie seu cadastro abaixo para prosseguir
+            diretamente ao formulário de inscrição do edital selecionado.
+          </div>
+        ) : null}
+
+        <CandidatoAuthTabs inscreverSlug={params.inscrever} />
+
+        {/* Editais Abertos visíveis para incentivar inscrição */}
+        <section className="section-block" aria-labelledby="abertos-visitante-heading">
+          <h2 id="abertos-visitante-heading" className="section-title">
+            Editais com Inscrições Abertas Agora ({editaisAbertos.length})
+          </h2>
+          {editaisAbertos.map((ed) => (
+            <article key={ed.codigo} className="card" aria-labelledby={`vis-${ed.codigo}`}>
+              <div className="edital-card-header">
+                <div>
+                  <span className="badge-status">INSCRIÇÕES ABERTAS</span>{" "}
+                  <strong>{ed.orgao_sigla}</strong> — Edital nº {ed.numero_edital}
+                </div>
+              </div>
+              <h3 id={`vis-${ed.codigo}`} style={{ margin: "0.4rem 0" }}>
+                {ed.titulo}
+              </h3>
+              <p style={{ margin: "0 0 0.75rem" }}>
+                <strong>Cargos disponíveis ({ed.cargos.length}):</strong>{" "}
+                {ed.cargos.map((c) => `${c.nome} (R$ ${c.taxa_inscricao})`).join(" • ")}
+              </p>
+              <div className="edital-actions">
+                <Link
+                  href={`/candidato?inscrever=${encodeURIComponent(ed.slug)}`}
+                  className="btn-solid-brand"
+                >
+                  Cadastrar / Entrar para se Inscrever
+                </Link>
+                <Link href={`/editais/${ed.slug}`} className="btn-outline-brand">
+                  Ler Edital e Baixar PDF
+                </Link>
+              </div>
+            </article>
+          ))}
+        </section>
+
+        {/* Consulta rápida sem login por número de protocolo */}
+        <section className="section-block" aria-labelledby="consulta-protocolo-heading">
+          <div className="card">
+            <h2 id="consulta-protocolo-heading" style={{ marginTop: 0 }}>
+              Consulta Rápida de Comprovante por Protocolo
+            </h2>
+            <form action="/candidato" method="get">
+              <div className="form-field">
+                <label htmlFor="campo-protocolo" className="form-label">
+                  Número do Protocolo de Inscrição
+                </label>
+                <input
+                  id="campo-protocolo"
+                  name="protocolo"
+                  type="text"
+                  defaultValue={params.protocolo || ""}
+                  autoComplete="off"
+                  className="form-input"
+                  style={{ maxWidth: "440px" }}
+                  placeholder="Ex.: INSC-PMBL-002-2026-A1B2C3D4E5"
+                />
+              </div>
+              <button type="submit" className="btn-outline-brand" style={{ cursor: "pointer" }}>
+                Verificar Situação do Protocolo
+              </button>
+            </form>
+
+            {params.protocolo ? (
+              <div style={{ marginTop: "1rem" }} role="status" aria-live="polite">
+                {protocoloConsultado ? (
+                  <div className="alert-success">
+                    <strong>Protocolo Localizado:</strong> {protocoloConsultado.protocolo} •{" "}
+                    <strong>Candidato:</strong> {protocoloConsultado.candidato_nome} (
+                    {protocoloConsultado.cpf_mascarado}) • <strong>Cargo:</strong>{" "}
+                    {protocoloConsultado.cargo_codigo} • <strong>Situação:</strong>{" "}
+                    {protocoloConsultado.status}
+                  </div>
+                ) : (
+                  <div className="alert-error">
+                    Nenhum registro encontrado para o protocolo informado.
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </section>
+      </section>
+    );
+  }
+
+  const { candidato, inscricoes } = painel;
+
+  return (
+    <section aria-labelledby="painel-logado-heading">
+      <div className="candidate-banner">
+        <div>
+          <span className="hero-tag" style={{ marginBottom: "0.4rem" }}>
+            Sessão Autenticada Segura (HttpOnly)
+          </span>
+          <h1 id="painel-logado-heading" style={{ margin: "0 0 0.25rem", fontSize: "1.65rem" }}>
+            Olá, {candidato.nome_exibicao}
+          </h1>
+          <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.95rem" }}>
+            CPF: <code>{candidato.cpf_mascarado}</code> • E-mail: {candidato.email}
+          </p>
+        </div>
+        <CandidatoLogoutButton />
+      </div>
+
+      {params.novo_protocolo ? (
+        <div className="alert-success" role="status" aria-live="polite">
+          <strong>Inscrição registrada com sucesso!</strong> Seu protocolo oficial auditável é{" "}
+          <code>{params.novo_protocolo}</code>. Confira abaixo os detalhes de pagamento/isenção e
+          envio documental.
+        </div>
+      ) : null}
+
+      {/* Seção 1: Acompanhamento das Inscrições do Candidato */}
+      <section id="minhas-inscricoes" aria-labelledby="minhas-inscricoes-heading">
+        <div className="section-header">
+          <span className="section-eyebrow">Acompanhamento Individual</span>
+          <h2 id="minhas-inscricoes-heading" className="section-title">
+            Minhas Inscrições ({inscricoes.length})
+          </h2>
+          <p className="section-lead">
+            Acompanhe o status da sua inscrição, boleto/pagamento, análise de isenção e documentos
+            anexados em cofre privado.
+          </p>
+        </div>
+
+        {inscricoes.length === 0 ? (
+          <div className="card" role="status">
+            <p style={{ margin: 0 }}>
+              Você ainda não realizou nenhuma inscrição. Escolha um dos{" "}
+              <a href="#editais-disponiveis">editais com inscrições abertas abaixo</a> para se
+              inscrever agora.
+            </p>
+          </div>
+        ) : (
+          inscricoes.map((insc) => (
+            <article key={insc.id} className="card" aria-labelledby={`insc-${insc.protocolo}`}>
+              <div className="edital-card-header">
+                <div>
+                  <span
+                    className={
+                      insc.status === "CONFIRMADA" ? "badge-status" : "badge-warn"
+                    }
+                  >
+                    {insc.status}
+                  </span>{" "}
+                  <strong>{insc.orgao_sigla}</strong> — {insc.certame_titulo}
+                </div>
+                <code>Protocolo: {insc.protocolo}</code>
+              </div>
+
+              <h3 id={`insc-${insc.protocolo}`} style={{ margin: "0.4rem 0 0.5rem" }}>
+                Cargo: {insc.cargo_codigo} — {insc.cargo_nome}
+              </h3>
+
+              <p style={{ margin: "0 0 0.5rem" }}>
+                <strong>Modalidade / Reserva Legal:</strong> {insc.modalidade_solicitada} •{" "}
+                <strong>Taxa do Cargo:</strong> R$ {insc.taxa_inscricao}
+              </p>
+
+              {insc.isencao_status ? (
+                <p style={{ margin: "0 0 0.5rem" }}>
+                  <strong>Solicitação de Isenção:</strong> <code>{insc.isencao_status}</code>
+                </p>
+              ) : null}
+
+              {insc.cobranca ? (
+                <div
+                  style={{
+                    background: "var(--bg-alt)",
+                    padding: "0.85rem 1rem",
+                    borderRadius: "8px",
+                    marginTop: "0.75rem",
+                  }}
+                >
+                  <strong>Dados para Pagamento ({insc.cobranca.metodo}):</strong> Situação{" "}
+                  <code>{insc.cobranca.status}</code> • Valor: R$ {insc.cobranca.valor_nominal} •
+                  Nosso Número (Boleto): <code>{insc.cobranca.nosso_numero}</code>
+                  {insc.cobranca.txid_pix ? (
+                    <>
+                      {" "}
+                      • Identificador PIX: <code>{insc.cobranca.txid_pix}</code>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {insc.documentos && insc.documentos.length > 0 ? (
+                <div style={{ marginTop: "0.75rem" }}>
+                  <strong>Documentos Privados Recebidos ({insc.documentos.length}):</strong>
+                  <ul className="form-hint" style={{ margin: "0.3rem 0 0" }}>
+                    {insc.documentos.map((d) => (
+                      <li key={d.id}>
+                        <code>{d.categoria}</code> ({Math.max(1, Math.round(d.tamanho_bytes / 1024))}{" "}
+                        KB) • SHA-256: <code>{d.arquivo_sha256.slice(0, 20)}...</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <DocumentoUploadBox
+                inscricaoId={insc.id}
+                exigeTitulos={insc.exige_titulos_na_inscricao}
+              />
+
+              <div className="edital-actions">
+                <Link href={`/editais/${insc.certame_slug}`} className="btn-outline-brand">
+                  Ver Página, Cronograma e PDF do Edital
+                </Link>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
+
+      {/* Seção 2: Editais com Inscrições Abertas para Nova Inscrição */}
+      <section
+        id="editais-disponiveis"
+        className="section-block"
+        aria-labelledby="disponiveis-heading"
+      >
+        <div className="section-header">
+          <span className="section-eyebrow">Editais Abertos</span>
+          <h2 id="disponiveis-heading" className="section-title">
+            Certames Disponíveis para Inscrição ({editaisAbertos.length})
+          </h2>
+          <p className="section-lead">
+            Inicie uma nova inscrição diretamente com seu cadastro validado.
+          </p>
+        </div>
+
+        {editaisAbertos.length === 0 ? (
+          <div className="card">
+            <p style={{ margin: 0 }}>Não há editais em janela aberta de inscrição neste momento.</p>
+          </div>
+        ) : (
+          editaisAbertos.map((ed) => (
+            <article key={ed.codigo} className="card" aria-labelledby={`disp-${ed.codigo}`}>
+              <div className="edital-card-header">
+                <div>
+                  <span className="badge-status">INSCRIÇÕES ABERTAS</span>{" "}
+                  <strong>{ed.orgao_sigla}</strong> — Edital nº {ed.numero_edital}
+                </div>
+              </div>
+
+              <h3 id={`disp-${ed.codigo}`} style={{ margin: "0.4rem 0 0.5rem" }}>
+                {ed.titulo}
+              </h3>
+
+              <p style={{ margin: "0 0 0.5rem" }}>
+                <strong>Órgão:</strong> {ed.orgao_nome} • <strong>Pagamento:</strong>{" "}
+                <code>{(ed.metodos_pagamento_aceitos || ["BOLETO"]).join(" / ")}</code>
+              </p>
+              <p style={{ margin: "0 0 0.75rem" }}>
+                <strong>Cargos ({ed.cargos.length}):</strong>{" "}
+                {ed.cargos
+                  .map(
+                    (c) =>
+                      `${c.codigo} - ${c.nome} (${c.vagas_imediatas} vagas + CR | Taxa R$ ${c.taxa_inscricao})`
+                  )
+                  .join(" • ")}
+              </p>
+
+              <div className="edital-actions">
+                <Link
+                  href={`/candidato/inscrever/${encodeURIComponent(ed.slug)}`}
+                  className="btn-solid-brand"
+                >
+                  Preencher Formulário de Inscrição
+                </Link>
+                <Link href={`/editais/${ed.slug}`} className="btn-outline-brand">
+                  Consultar Edital e Baixar PDF
+                </Link>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
+    </section>
+  );
+}

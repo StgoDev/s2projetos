@@ -1,0 +1,254 @@
+name: s2projetos
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      PGTZ: ${TZ:-America/Sao_Paulo}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_local_pg_pass_dev_only}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - s2_postgres_data:/var/lib/postgresql/data
+      - ./infra/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-CHANGE_ME_local_redis_pass_dev_only}
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - s2_redis_data:/data
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-CHANGE_ME_local_redis_pass_dev_only}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    build:
+      context: ./infra/docker/minio
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-s2minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_local_minio_pass_dev_only}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - s2_minio_data:/data
+    networks:
+      - s2_data_net
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  minio-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      RUN_MIGRATIONS_ON_START: "false"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-s2minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_local_minio_pass_dev_only}
+      PRIVATE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+    volumes:
+      - ./backend:/app
+    command: ["python", "/app/scripts/init_minio_bucket.py"]
+    networks:
+      - s2_data_net
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: 2000
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
+    volumes:
+      - s2_mailpit_data:/data
+    networks:
+      - s2_data_net
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_local_pg_pass_dev_only}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      REDIS_CACHE_URL: ${REDIS_CACHE_URL:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/2}
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+      EMAIL_HOST: mailpit
+      EMAIL_PORT: 1025
+      RUN_MIGRATIONS_ON_START: ${RUN_MIGRATIONS_ON_START:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    networks:
+      - s2_data_net
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      POSTGRES_DB: ${POSTGRES_DB:-s2projetos_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-s2projetos_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_local_pg_pass_dev_only}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      REDIS_CACHE_URL: ${REDIS_CACHE_URL:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://:CHANGE_ME_local_redis_pass_dev_only@redis:6379/2}
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-s2-docs-private}
+      EMAIL_HOST: mailpit
+      EMAIL_PORT: 1025
+      RUN_MIGRATIONS_ON_START: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - s2_data_net
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout=4"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+      INTERNAL_API_BASE_URL: ${INTERNAL_API_BASE_URL:-http://backend:8000/api/v1}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      - s2_frontend_node_modules:/app/node_modules
+      - s2_frontend_next:/app/.next
+    networks:
+      - s2_edge_net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+networks:
+  # Rede de borda/aplicação: frontend acessa apenas API do backend, sem rota direta para PostgreSQL ou Redis
+  s2_edge_net:
+    driver: bridge
+  # Rede interna de dados: restrita a backend, worker, db, redis, minio e mailpit
+  s2_data_net:
+    driver: bridge
+
+volumes:
+  s2_postgres_data:
+  s2_redis_data:
+  s2_minio_data:
+  s2_mailpit_data:
+  s2_frontend_node_modules:
+  s2_frontend_next:
