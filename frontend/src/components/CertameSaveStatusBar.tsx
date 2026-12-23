@@ -6,9 +6,14 @@ import { CertameSaveProgressState } from "@/domain/editais/CertameSaveService";
 interface CertameSaveStatusBarProps {
   state: CertameSaveProgressState;
   onDismiss?: () => void;
+  onJumpToField?: (elementId: string) => void;
 }
 
-export default function CertameSaveStatusBar({ state, onDismiss }: CertameSaveStatusBarProps) {
+export default function CertameSaveStatusBar({
+  state,
+  onDismiss,
+  onJumpToField,
+}: CertameSaveStatusBarProps) {
   if (state.phase === "IDLE") {
     return null;
   }
@@ -36,7 +41,9 @@ export default function CertameSaveStatusBar({ state, onDismiss }: CertameSaveSt
       style={{ marginTop: "1rem", marginBottom: "0.75rem" }}
     >
       <div className="pdf-status-header">
-        <strong className="pdf-status-filename">{state.headline}</strong>
+        <strong className="pdf-status-filename">
+          {isFailed ? `✕ Não foi possível salvar: ${state.headline}` : state.headline}
+        </strong>
         <div className="pdf-status-actions">
           {!isFailed ? (
             <span className="pdf-status-percent" aria-hidden="true">
@@ -67,24 +74,51 @@ export default function CertameSaveStatusBar({ state, onDismiss }: CertameSaveSt
         <p className="pdf-status-description">{state.detailMessage}</p>
       ) : state.failure ? (
         <div className="pdf-error-box">
-          <p className="pdf-error-detail">{state.failure.detail}</p>
-          <p className="pdf-error-hint">
-            <strong>Orientação:</strong> {state.failure.hint}
-          </p>
-          {state.failure.httpStatus === 401 || state.failure.httpStatus === 409 ? (
-            <div className="pdf-error-actions">
-              {state.failure.httpStatus === 401 ? (
-                <Link href="/gestao/login" target="_blank" className="btn-outline-brand">
-                  Renovar Sessão em Nova Aba
-                </Link>
-              ) : null}
-              {state.failure.httpStatus === 409 ? (
-                <Link href="/gestao/editais" className="btn-outline-brand">
-                  Abrir Lista de Editais Cadastrados
-                </Link>
-              ) : null}
+          {state.failure.targetFieldLabel ? (
+            <div style={{ marginBottom: "0.45rem", fontSize: "0.9rem" }}>
+              <strong>Onde está o problema:</strong>{" "}
+              <code
+                style={{
+                  background: "#fee2e2",
+                  border: "1px solid #f87171",
+                  padding: "0.15rem 0.5rem",
+                  borderRadius: "5px",
+                  fontWeight: 700,
+                }}
+              >
+                {state.failure.targetFieldLabel}
+              </code>
             </div>
           ) : null}
+
+          <p className="pdf-error-detail">{state.failure.detail}</p>
+          <p className="pdf-error-hint">
+            <strong>Como corrigir:</strong> {state.failure.hint}
+          </p>
+
+          <div className="pdf-error-actions">
+            {state.failure.targetElementId && onJumpToField ? (
+              <button
+                type="button"
+                className="btn-danger-solid"
+                onClick={() => onJumpToField(state.failure!.targetElementId!)}
+              >
+                ↑ Ir Direto para o Campo com Erro
+              </button>
+            ) : null}
+
+            {state.failure.httpStatus === 401 ? (
+              <Link href="/gestao/login" target="_blank" className="btn-outline-brand">
+                Renovar Sessão em Nova Aba
+              </Link>
+            ) : null}
+
+            {state.failure.httpStatus === 409 ? (
+              <Link href="/gestao/editais" className="btn-solid-brand">
+                Abrir Lista de Editais Cadastrados
+              </Link>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

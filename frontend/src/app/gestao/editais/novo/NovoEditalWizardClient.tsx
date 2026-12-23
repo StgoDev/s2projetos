@@ -9,6 +9,7 @@ import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import {
+  CertameFormPreValidator,
   CertameSaveErrorInterpreter,
   CertameSaveProgressState,
 } from "@/domain/editais/CertameSaveService";
@@ -431,6 +432,25 @@ export default function NovoEditalWizardClient({
     });
   }
 
+  function pularParaCampoComErro(elementId: string) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    document
+      .querySelectorAll(".field-error-spotlight")
+      .forEach((node) => node.classList.remove("field-error-spotlight"));
+
+    const cardContainer = el.closest(".editable-item-card") as HTMLElement | null;
+    const highlightTarget = cardContainer || el;
+    highlightTarget.classList.add("field-error-spotlight");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if ("focus" in el && typeof (el as HTMLElement).focus === "function") {
+      window.setTimeout(() => (el as HTMLElement).focus({ preventScroll: true }), 260);
+    }
+    window.setTimeout(() => {
+      highlightTarget.classList.remove("field-error-spotlight");
+    }, 5500);
+  }
+
   async function criarRascunho(e: FormEvent) {
     e.preventDefault();
     setMsgErro("");
@@ -442,13 +462,29 @@ export default function NovoEditalWizardClient({
     if (aceitaBoleto) metodosPagamento.push("BOLETO");
     if (aceitaPix) metodosPagamento.push("PIX");
     if (aceitaGru) metodosPagamento.push("GRU");
-    if (metodosPagamento.length === 0) {
-      const fail = CertameSaveErrorInterpreter.fromValidation(
-        "Selecione ao menos um meio de pagamento permitido pelo edital (Boleto, PIX ou GRU).",
-        "Marque a caixa correspondente na seção 2.2 e clique em Salvar Rascunho novamente."
-      );
-      setMsgErro(fail.detail);
-      setSaveState(CertameSaveProgressState.failed(fail));
+
+    const preValidationFailure = CertameFormPreValidator.validate({
+      isEditMode: false,
+      hasSelectedOrgao: Boolean(orgaoId),
+      showingNewOrgaoForm: mostrarNovoOrgao,
+      novoOrgNome,
+      novoOrgSigla,
+      novoOrgCnpj,
+      codigoCertame: codigo,
+      codigoElementId: "ge-codigo",
+      numeroEdital,
+      numeroElementId: "ge-num",
+      titulo,
+      tituloElementId: "ge-titulo",
+      metodosPagamentoCount: metodosPagamento.length,
+      pagamentoElementId: "ge-metodos-pagamento",
+      pdfSha256,
+      shaElementId: "ge-sha",
+      cargos,
+      etapas,
+    });
+    if (preValidationFailure) {
+      setSaveState(CertameSaveProgressState.failed(preValidationFailure));
       focarBarraDeSalvamento();
       return;
     }
@@ -457,8 +493,6 @@ export default function NovoEditalWizardClient({
     try {
       let orgaoIdEfetivo = orgaoId;
 
-      // Caso o PDF tenha sugerido um novo Órgão Contratante e o operador tenha ido direto ao botão Salvar Rascunho,
-      // vincula/cadastra automaticamente o órgão na mesma sequência com feedback visual!
       if (!orgaoIdEfetivo || mostrarNovoOrgao) {
         if (novoOrgNome.trim() && novoOrgSigla.trim() && novoOrgCnpj.replace(/\D/g, "").length === 14) {
           setSaveState(CertameSaveProgressState.persistingOrg(novoOrgSigla.trim().toUpperCase()));
@@ -475,8 +509,12 @@ export default function NovoEditalWizardClient({
           });
           const orgRaw = await orgResp.text();
           if (!orgResp.ok) {
-            const orgFail = CertameSaveErrorInterpreter.fromHttpResponse(orgResp.status, orgRaw);
-            setMsgErro(orgFail.detail);
+            const orgFail = CertameSaveErrorInterpreter.fromHttpResponse(
+              orgResp.status,
+              orgRaw,
+              etapas,
+              false
+            );
             setSaveState(CertameSaveProgressState.failed(orgFail));
             focarBarraDeSalvamento();
             return;
@@ -489,17 +527,6 @@ export default function NovoEditalWizardClient({
           setMostrarNovoOrgao(false);
           orgaoIdEfetivo = orgCreated.id;
         }
-      }
-
-      if (!orgaoIdEfetivo) {
-        const fail = CertameSaveErrorInterpreter.fromValidation(
-          "O Órgão Contratante ainda não foi preenchido ou selecionado.",
-          "Suba à seção '2.1. Órgão Público Contratante', informe Nome, Sigla e CNPJ (14 dígitos) e clique em Salvar."
-        );
-        setMsgErro(fail.detail);
-        setSaveState(CertameSaveProgressState.failed(fail));
-        focarBarraDeSalvamento();
-        return;
       }
 
       setSaveState(CertameSaveProgressState.persistingCertame(cargos.length, etapas.length));
@@ -540,8 +567,12 @@ export default function NovoEditalWizardClient({
       }
 
       if (!resp.ok) {
-        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(resp.status, rawText);
-        setMsgErro(httpFail.detail);
+        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(
+          resp.status,
+          rawText,
+          etapas,
+          false
+        );
         setSaveState(CertameSaveProgressState.failed(httpFail));
         focarBarraDeSalvamento();
         return;
@@ -551,13 +582,11 @@ export default function NovoEditalWizardClient({
       setSaveState(CertameSaveProgressState.redirecting(data.codigo));
       setMsgSucesso(`Rascunho ${data.codigo} gravado com sucesso! Redirecionando para a lista...`);
 
-      // Redireciona diretamente para a listagem destacando o novo edital criado!
       router.push(`/gestao/editais?criado=${encodeURIComponent(data.codigo)}`);
       router.refresh();
     } catch (err) {
       const isTimeout = err instanceof DOMException && err.name === "AbortError";
       const netFail = CertameSaveErrorInterpreter.fromNetworkOrTimeout(isTimeout);
-      setMsgErro(netFail.detail);
       setSaveState(CertameSaveProgressState.failed(netFail));
       focarBarraDeSalvamento();
     } finally {
@@ -592,6 +621,7 @@ export default function NovoEditalWizardClient({
 
       {/* Passo 1 — Upload do PDF do Órgão */}
       <div
+        id="secao-upload-pdf"
         className="card"
         style={{
           border: "2px dashed #0284c7",
@@ -734,7 +764,12 @@ export default function NovoEditalWizardClient({
           </aside>
         ) : null}
 
-        <form className="card" onSubmit={criarRascunho} aria-labelledby="novo-edital-heading">
+        <form
+          className="card"
+          noValidate
+          onSubmit={criarRascunho}
+          aria-labelledby="novo-edital-heading"
+        >
           <div
             style={{
               display: "flex",
@@ -992,7 +1027,7 @@ export default function NovoEditalWizardClient({
               />
             </div>
 
-            <div className="form-field col-12">
+            <div id="ge-metodos-pagamento" tabIndex={-1} className="form-field col-12">
               <span className="form-label">Meios de Pagamento Permitidos pelo Edital *</span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem" }}>
                 <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -1101,8 +1136,11 @@ export default function NovoEditalWizardClient({
 
               <div className="form-grid-12">
                 <div className="form-field col-3">
-                  <label className="form-label">Código *</label>
+                  <label htmlFor={`cargo-cod-${idx}`} className="form-label">
+                    Código *
+                  </label>
                   <input
+                    id={`cargo-cod-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1111,8 +1149,11 @@ export default function NovoEditalWizardClient({
                   />
                 </div>
                 <div className="form-field col-7">
-                  <label className="form-label">Denominação do Cargo *</label>
+                  <label htmlFor={`cargo-nome-${idx}`} className="form-label">
+                    Denominação do Cargo *
+                  </label>
                   <input
+                    id={`cargo-nome-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1121,8 +1162,11 @@ export default function NovoEditalWizardClient({
                   />
                 </div>
                 <div className="form-field col-2">
-                  <label className="form-label">Jornada *</label>
+                  <label htmlFor={`cargo-jorn-${idx}`} className="form-label">
+                    Jornada *
+                  </label>
                   <input
+                    id={`cargo-jorn-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1132,8 +1176,11 @@ export default function NovoEditalWizardClient({
                 </div>
 
                 <div className="form-field col-12">
-                  <label className="form-label">Escolaridade / Requisitos Mínimos *</label>
+                  <label htmlFor={`cargo-esc-${idx}`} className="form-label">
+                    Escolaridade / Requisitos Mínimos *
+                  </label>
                   <input
+                    id={`cargo-esc-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1143,8 +1190,11 @@ export default function NovoEditalWizardClient({
                 </div>
 
                 <div className="form-field col-3">
-                  <label className="form-label">Vencimento (R$) *</label>
+                  <label htmlFor={`cargo-rem-${idx}`} className="form-label">
+                    Vencimento (R$) *
+                  </label>
                   <input
+                    id={`cargo-rem-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1153,8 +1203,11 @@ export default function NovoEditalWizardClient({
                   />
                 </div>
                 <div className="form-field col-3">
-                  <label className="form-label">Taxa (R$) *</label>
+                  <label htmlFor={`cargo-taxa-${idx}`} className="form-label">
+                    Taxa (R$) *
+                  </label>
                   <input
+                    id={`cargo-taxa-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -1237,6 +1290,7 @@ export default function NovoEditalWizardClient({
           <div ref={saveFeedbackRef}>
             <CertameSaveStatusBar
               state={saveState}
+              onJumpToField={pularParaCampoComErro}
               onDismiss={() => setSaveState(CertameSaveProgressState.idle())}
             />
           </div>

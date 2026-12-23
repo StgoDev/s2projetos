@@ -1376,3 +1376,22 @@ main:focus-visible {
   flex-wrap: wrap;
   gap: 0.6rem;
 }
+
+@keyframes fieldErrorHighlightPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+}
+
+.field-error-spotlight {
+  border-color: #dc2626 !important;
+  background-color: #fff5f5 !important;
+  outline: 3px solid rgba(220, 38, 38, 0.32) !important;
+  animation: fieldErrorHighlightPulse 1.3s ease-out 2;
+}

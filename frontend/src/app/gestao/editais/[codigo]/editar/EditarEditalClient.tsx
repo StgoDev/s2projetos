@@ -9,6 +9,7 @@ import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import {
+  CertameFormPreValidator,
   CertameSaveErrorInterpreter,
   CertameSaveProgressState,
 } from "@/domain/editais/CertameSaveService";
@@ -311,6 +312,25 @@ export default function EditarEditalClient({
     });
   }
 
+  function pularParaCampoComErro(elementId: string) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    document
+      .querySelectorAll(".field-error-spotlight")
+      .forEach((node) => node.classList.remove("field-error-spotlight"));
+
+    const cardContainer = el.closest(".editable-item-card") as HTMLElement | null;
+    const highlightTarget = cardContainer || el;
+    highlightTarget.classList.add("field-error-spotlight");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if ("focus" in el && typeof (el as HTMLElement).focus === "function") {
+      window.setTimeout(() => (el as HTMLElement).focus({ preventScroll: true }), 260);
+    }
+    window.setTimeout(() => {
+      highlightTarget.classList.remove("field-error-spotlight");
+    }, 5500);
+  }
+
   async function salvarEdicao(e: FormEvent) {
     e.preventDefault();
     setMsgErro("");
@@ -322,24 +342,26 @@ export default function EditarEditalClient({
     if (aceitaBoleto) metodosPagamento.push("BOLETO");
     if (aceitaPix) metodosPagamento.push("PIX");
     if (aceitaGru) metodosPagamento.push("GRU");
-    if (metodosPagamento.length === 0) {
-      const fail = CertameSaveErrorInterpreter.fromValidation(
-        "Selecione ao menos um meio de pagamento permitido.",
-        "Marque Boleto, PIX ou GRU na seção 1 e clique em Salvar novamente."
-      );
-      setMsgErro(fail.detail);
-      setSaveState(CertameSaveProgressState.failed(fail));
-      focarBarraDeSalvamento();
-      return;
-    }
 
-    if (!ehRascunho && motivoEdicao.trim().length < 10) {
-      const fail = CertameSaveErrorInterpreter.fromValidation(
-        "Como este edital já está publicado, informe a justificativa/fundamentação da alteração (mínimo de 10 caracteres).",
-        "Preencha o campo 'Motivo / Fundamentação da Edição' no topo do formulário."
-      );
-      setMsgErro(fail.detail);
-      setSaveState(CertameSaveProgressState.failed(fail));
+    const preValidationFailure = CertameFormPreValidator.validate({
+      isEditMode: true,
+      requiresJustification: !ehRascunho,
+      motivoEdicao,
+      hasSelectedOrgao: Boolean(orgaoId),
+      showingNewOrgaoForm: false,
+      numeroEdital,
+      numeroElementId: "ed-num",
+      titulo,
+      tituloElementId: "ed-titulo",
+      metodosPagamentoCount: metodosPagamento.length,
+      pagamentoElementId: "ed-metodos-pagamento",
+      pdfSha256,
+      shaElementId: "ed-sha",
+      cargos,
+      etapas,
+    });
+    if (preValidationFailure) {
+      setSaveState(CertameSaveProgressState.failed(preValidationFailure));
       focarBarraDeSalvamento();
       return;
     }
@@ -398,8 +420,12 @@ export default function EditarEditalClient({
       }
 
       if (!resp.ok) {
-        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(resp.status, rawText);
-        setMsgErro(httpFail.detail);
+        const httpFail = CertameSaveErrorInterpreter.fromHttpResponse(
+          resp.status,
+          rawText,
+          etapas,
+          true
+        );
         setSaveState(CertameSaveProgressState.failed(httpFail));
         focarBarraDeSalvamento();
         return;
@@ -411,7 +437,6 @@ export default function EditarEditalClient({
     } catch (err) {
       const isTimeout = err instanceof DOMException && err.name === "AbortError";
       const netFail = CertameSaveErrorInterpreter.fromNetworkOrTimeout(isTimeout);
-      setMsgErro(netFail.detail);
       setSaveState(CertameSaveProgressState.failed(netFail));
       focarBarraDeSalvamento();
     } finally {
@@ -513,7 +538,12 @@ export default function EditarEditalClient({
           </aside>
         ) : null}
 
-        <form className="card" onSubmit={salvarEdicao} aria-labelledby="form-editar-heading">
+        <form
+          className="card"
+          noValidate
+          onSubmit={salvarEdicao}
+          aria-labelledby="form-editar-heading"
+        >
           <div
             style={{
               display: "flex",
@@ -699,7 +729,7 @@ export default function EditarEditalClient({
               />
             </div>
 
-            <div className="form-field col-12">
+            <div id="ed-metodos-pagamento" tabIndex={-1} className="form-field col-12">
               <span className="form-label">Meios de Pagamento Permitidos pelo Edital *</span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem" }}>
                 <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -808,8 +838,11 @@ export default function EditarEditalClient({
 
               <div className="form-grid-12">
                 <div className="form-field col-3">
-                  <label className="form-label">Código *</label>
+                  <label htmlFor={`cargo-cod-${idx}`} className="form-label">
+                    Código *
+                  </label>
                   <input
+                    id={`cargo-cod-${idx}`}
                     type="text"
                     required
                     readOnly={cg.codigo_travado}
@@ -825,8 +858,11 @@ export default function EditarEditalClient({
                   />
                 </div>
                 <div className="form-field col-7">
-                  <label className="form-label">Denominação do Cargo *</label>
+                  <label htmlFor={`cargo-nome-${idx}`} className="form-label">
+                    Denominação do Cargo *
+                  </label>
                   <input
+                    id={`cargo-nome-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -835,8 +871,11 @@ export default function EditarEditalClient({
                   />
                 </div>
                 <div className="form-field col-2">
-                  <label className="form-label">Jornada *</label>
+                  <label htmlFor={`cargo-jorn-${idx}`} className="form-label">
+                    Jornada *
+                  </label>
                   <input
+                    id={`cargo-jorn-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -846,8 +885,11 @@ export default function EditarEditalClient({
                 </div>
 
                 <div className="form-field col-12">
-                  <label className="form-label">Escolaridade / Requisitos Mínimos *</label>
+                  <label htmlFor={`cargo-esc-${idx}`} className="form-label">
+                    Escolaridade / Requisitos Mínimos *
+                  </label>
                   <input
+                    id={`cargo-esc-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -857,8 +899,11 @@ export default function EditarEditalClient({
                 </div>
 
                 <div className="form-field col-3">
-                  <label className="form-label">Vencimento (R$) *</label>
+                  <label htmlFor={`cargo-rem-${idx}`} className="form-label">
+                    Vencimento (R$) *
+                  </label>
                   <input
+                    id={`cargo-rem-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -867,8 +912,11 @@ export default function EditarEditalClient({
                   />
                 </div>
                 <div className="form-field col-3">
-                  <label className="form-label">Taxa (R$) *</label>
+                  <label htmlFor={`cargo-taxa-${idx}`} className="form-label">
+                    Taxa (R$) *
+                  </label>
                   <input
+                    id={`cargo-taxa-${idx}`}
                     type="text"
                     required
                     className="form-input"
@@ -951,6 +999,7 @@ export default function EditarEditalClient({
           <div ref={saveFeedbackRef}>
             <CertameSaveStatusBar
               state={saveState}
+              onJumpToField={pularParaCampoComErro}
               onDismiss={() => setSaveState(CertameSaveProgressState.idle())}
             />
           </div>

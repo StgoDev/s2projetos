@@ -72,13 +72,17 @@ test("NovoEditalWizardClient e EditarEditalClient usam PdfUploadStatusBar e rese
   assert.match(novoWizard, /PdfUploadStatusBar/);
   assert.match(novoWizard, /PdfUploadClient/);
   assert.match(novoWizard, /CertameSaveStatusBar/);
-  assert.match(novoWizard, /CertameSaveProgressState/);
+  assert.match(novoWizard, /CertameFormPreValidator/);
+  assert.match(novoWizard, /pularParaCampoComErro/);
+  assert.match(novoWizard, /noValidate/);
   assert.match(novoWizard, /inputEl\.value = ""/);
 
   assert.match(editarClient, /PdfUploadStatusBar/);
   assert.match(editarClient, /PdfUploadClient/);
   assert.match(editarClient, /CertameSaveStatusBar/);
-  assert.match(editarClient, /CertameSaveProgressState/);
+  assert.match(editarClient, /CertameFormPreValidator/);
+  assert.match(editarClient, /pularParaCampoComErro/);
+  assert.match(editarClient, /noValidate/);
   assert.match(editarClient, /inputEl\.value = ""/);
 
   assert.match(bffUpload, /MAX_EDITAL_PDF_BYTES/);
