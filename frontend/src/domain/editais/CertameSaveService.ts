@@ -351,7 +351,7 @@ export class CertameSaveProgressState {
       percent: 100,
       headline: `✓ Edital ${codigoCertame} salvo com sucesso!`,
       detailMessage:
-        "Redirecionando agora para a fila de Editais Cadastrados & Homologação (4 Olhos)...",
+        "Redirecionando agora para a fila de Editais Cadastrados & Homologação...",
     });
   }
 

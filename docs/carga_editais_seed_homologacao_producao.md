@@ -14,7 +14,7 @@ O extrator utilizado pelo comando de seed local é **exatamente o mesmo motor** 
    - **Órgão Contratante** (ex.: `PMBL-PI` — `CNPJ 06.554.455/0001-35`);
    - **Quadro completo de cargos, vagas, cotas, jornada, vencimentos e taxas** (`9` cargos, `38` vagas imediatas + `CR`, `R$ 2.433,89`, taxa `R$ 100,00` exclusiva via `BOLETO`);
    - **Cronograma Físico Oficial** (`20` etapas em `America/Sao_Paulo`, já sinalizando eventuais erros materiais do documento);
-4. Clique em **Salvar Rascunho** (`GESTOR_EDITAL`) e aprove na fila de 4 olhos (`HOMOLOGADOR`).
+4. Clique em **Salvar Rascunho** (`GESTOR_EDITAL`) e aprove na fila de homologação (`HOMOLOGADOR`).
 
 ### Por que esta opção é superior ao `seed` em servidores oficiais?
 - **Trilha de Auditoria Limpa:** o `CertameEdicaoHistorico` e a cadeia `AuditLogEntry` (`HMAC-SHA256`) já nascem assinados pelos **operadores reais da S2 Projetos** (sem eventos `system:seed_inicial`);

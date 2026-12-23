@@ -154,7 +154,7 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
                     onClick={() => abrirEnvelopes(c.id)}
                     className="btn-solid-brand"
                   >
-                    Assinar Abertura de Envelopes (4 Olhos)
+                    Assinar Abertura de Envelopes
                   </button>
                 ) : null}
               </div>

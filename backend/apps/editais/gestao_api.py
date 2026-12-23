@@ -554,7 +554,7 @@ def analisar_pdf_edital_orgao(
 
 @router.get("/pdf-preview/{sha256}")
 def visualizar_pdf_normativo_interno(request: HttpRequest, sha256: str):
-    """Stream autenticado do PDF normativo para Split-View e conferência em 4 olhos."""
+    """Stream autenticado do PDF normativo para Split-View e conferência de homologação."""
     principal: StaffPrincipal = request.auth
     require_staff_roles(
         principal,

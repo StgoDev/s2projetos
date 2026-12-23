@@ -76,7 +76,7 @@ export default async function GestaoEditaisListPage({
           </h1>
           <p className="section-lead">
             Controle central de todos os certames administrados pelo sistema, edição versionada,
-            histórico auditável Antes/Depois e homologação em 4 olhos.
+            histórico auditável Antes/Depois e fila de homologação.
           </p>
         </div>
 

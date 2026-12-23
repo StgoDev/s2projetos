@@ -794,7 +794,7 @@ export default function NovoEditalWizardClient({
           </div>
           <p className="form-hint" style={{ marginBottom: "1.1rem" }}>
             Ao salvar, o rascunho aparecerá imediatamente na tela{" "}
-            <strong>Editais Cadastrados &amp; Homologação</strong> para aprovação em 4 olhos.
+            <strong>Editais Cadastrados &amp; Homologação</strong> para aprovação.
           </p>
 
           {/* Órgão Contratante */}

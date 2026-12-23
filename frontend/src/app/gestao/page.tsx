@@ -73,7 +73,7 @@ export default async function GestaoInternaPage({
         ]) ? (
           <article className="portal-card">
             <div>
-              <h3>Editais Cadastrados &amp; Homologação (4 Olhos)</h3>
+              <h3>Editais Cadastrados &amp; Homologação</h3>
               <p>
                 Consulte todos os certames administrados pelo sistema, confira o PDF oficial,
                 homologue publicações e gerencie a abertura das janelas de inscrição.

@@ -1,4 +1,4 @@
-"""Testes ponta a ponta da Gestão Interna Headless: RBAC, SoD (4 Olhos) e cadeia HMAC."""
+"""Testes ponta a ponta da Gestão Interna Headless: RBAC, SoD e cadeia HMAC."""
 
 from __future__ import annotations
 
@@ -109,7 +109,9 @@ def test_headless_gestao_rbac_sod_and_hmac_chain_verification(equipe_rbac):
     # 3. GESTOR_EDITAL bloqueado ao tentar homologar publicação (exige HOMOLOGADOR distinto)
     resp_self_pub = client.post(
         "/api/v1/gestao/editais/certames/AET-2026-99/transicionar",
-        data=json.dumps({"novo_status": "PUBLICADO", "motivo": "Tentativa sem 4 olhos"}),
+        data=json.dumps(
+            {"novo_status": "PUBLICADO", "motivo": "Tentativa sem segregação de funções"}
+        ),
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {token_gestor}",
     )

@@ -180,11 +180,11 @@ def test_pdf_first_end_to_end_upload_draft_secrecy_homologation_and_boleto_only(
     assert resp_staff_preview.status_code == 200
     assert compute_sha256_bytes(resp_staff_preview.content) == expected_sha
 
-    # 5. Homologação em 4 olhos e abertura -> PDF público liberado com SHA-256 idêntico
+    # 5. Homologação e abertura -> PDF público liberado com SHA-256 idêntico
     assert (
         client.post(
             f"/api/v1/gestao/editais/certames/{codigo}/transicionar",
-            data=json.dumps({"novo_status": "PUBLICADO", "motivo": "Homologação 4 olhos"}),
+            data=json.dumps({"novo_status": "PUBLICADO", "motivo": "Homologação oficial"}),
             content_type="application/json",
             HTTP_AUTHORIZATION=f"Bearer {token_h}",
         ).status_code

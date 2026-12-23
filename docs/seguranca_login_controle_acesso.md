@@ -57,7 +57,7 @@ Todo candidato possui o papel `CANDIDATO`, mas **só enxerga e opera sobre os pr
 - Ao consultar inscrições e cobranças (`GET /api/v1/inscricoes/me` em [`backend/apps/inscricoes/api.py`](../backend/apps/inscricoes/api.py)), o backend ignora qualquer ID externo e filtra diretamente pelo titular do token assinado (`candidato=request.auth`).
 - Ao acessar documentos privados no bucket `s2-docs-private`, o método `gerar_url_acesso_auditado` ([`backend/apps/inscricoes/models.py`](../backend/apps/inscricoes/models.py)) bloqueia qualquer tentativa de leitura de arquivos pertencentes a outro CPF (`HTTP 403`).
 
-### B) Na Gestão Interna — RBAC por Papel + Dupla Custódia (4 Olhos / SoD)
+### B) Na Gestão Interna — RBAC por Papel + Segregação de Funções (SoD)
 Estar autenticado em `/gestao` **não concede acesso irrestrito**. Tanto o menu lateral ([`frontend/src/app/gestao/layout.tsx`](../frontend/src/app/gestao/layout.tsx)) quanto cada endpoint Python (`require_staff_roles` + `assert_segregation_of_duties`) aplicam **Segregação de Funções**:
 
 | Papel RBAC (`SystemRole`) | Escopo Permitido | Bloqueios Explícitos (SoD / LGPD) |

@@ -194,7 +194,7 @@ def test_edicao_certame_sod_ultimo_editor_protecao_inscritos_e_historico_imutave
     assert (
         client.post(
             "/api/v1/gestao/editais/certames/PMPE-010-2026/transicionar",
-            data=json.dumps({"novo_status": "PUBLICADO", "motivo": "Aprovação em 4 olhos"}),
+            data=json.dumps({"novo_status": "PUBLICADO", "motivo": "Aprovação de homologação"}),
             content_type="application/json",
             HTTP_AUTHORIZATION=f"Bearer {token_h3}",
         ).status_code

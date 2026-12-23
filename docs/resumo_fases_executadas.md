@@ -34,7 +34,7 @@
 
 ### Fase 7 — Fluxo "PDF-First" de Cadastro de Editais & Baseline Real (`PMBL-002-2026`)
 - [`backend/apps/editais/pdf_extractor.py`](../backend/apps/editais/pdf_extractor.py) e [`backend/apps/editais/storage.py`](../backend/apps/editais/storage.py): ingestão local determinística com `pypdf`, cálculo automático de `SHA-256`, bucket segregado `s2-editais-normativos` (isolado fisicamente do cofre de candidatos `s2-docs-private`), extração automática de órgão/CNPJ/UF, regras de boleto/PIX, quadro multi-cargo (`ANEXO I` + `ANEXO II`) e cronograma físico com detecção de anomalias de datas.
-- [`frontend/src/app/gestao/editais/GestaoEditaisClient.tsx`](../frontend/src/app/gestao/editais/GestaoEditaisClient.tsx): Assistente Split-View com o PDF ao vivo ao lado do formulário, cadastro rápido inline de novo Órgão Contratante, múltiplos cargos, cronograma editável e conferência do PDF em 4 olhos pelo `HOMOLOGADOR`.
+- [`frontend/src/app/gestao/editais/GestaoEditaisClient.tsx`](../frontend/src/app/gestao/editais/GestaoEditaisClient.tsx): Assistente Split-View com o PDF ao vivo ao lado do formulário, cadastro rápido inline de novo Órgão Contratante, múltiplos cargos, cronograma editável e conferência do PDF para homologação pelo `HOMOLOGADOR`.
 
 ---
 

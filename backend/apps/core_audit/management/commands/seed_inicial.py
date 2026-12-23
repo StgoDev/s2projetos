@@ -290,7 +290,7 @@ class Command(BaseCommand):
                 actor_id="staff:homologador",
                 actor_role=SystemRole.HOMOLOGADOR,
                 reason=(
-                    "Publicação homologada em 4 olhos do Edital nº 002/2026 (Buriti dos Lopes - PI)"
+                    "Publicação homologada do Edital nº 002/2026 (Buriti dos Lopes - PI)"
                 ),
             )
             certame.transition_to(

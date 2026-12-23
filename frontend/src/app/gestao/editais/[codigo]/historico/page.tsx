@@ -152,7 +152,7 @@ export default async function HistoricoEdicoesCertamePage({
             </strong>
           </div>
           <div>
-            <div className="form-hint">Homologador (4 Olhos)</div>
+            <div className="form-hint">Homologador</div>
             <strong>
               <code>{historico.homologado_por_id || "(Aguardando homologação)"}</code>
             </strong>

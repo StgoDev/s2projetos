@@ -58,7 +58,7 @@ export default function GestaoEditaisClient({
   const [filtro, setFiltro] = useState<FiltroStatus>("TODOS");
   const [msgSucesso, setMsgSucesso] = useState(
     codigoRecemCriado
-      ? `Rascunho ${codigoRecemCriado} salvo com sucesso! Agora aguarda conferência do PDF e homologação em 4 olhos pelo perfil HOMOLOGADOR.`
+      ? `Rascunho ${codigoRecemCriado} salvo com sucesso! Agora aguarda conferência do PDF e homologação pelo perfil HOMOLOGADOR.`
       : codigoRecemEditado
         ? `Edição do certame ${codigoRecemEditado} gravada com sucesso e registrada no Histórico Antes/Depois com assinatura HMAC-SHA256.`
         : ""
@@ -168,7 +168,7 @@ export default function GestaoEditaisClient({
         </div>
         <div className="kpi-card">
           <span className="kpi-value">{qtdRascunhos}</span>
-          <span className="kpi-label">Aguardando Homologação (4 Olhos)</span>
+          <span className="kpi-label">Aguardando Homologação</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-value">{qtdAtivos}</span>
@@ -182,7 +182,7 @@ export default function GestaoEditaisClient({
 
       {!ehGestor ? (
         <div className="card" style={{ borderLeft: "4px solid #0284c7" }} role="note">
-          <strong>Segregação de Funções (4 Olhos Ativa):</strong> Você está autenticado como{" "}
+          <strong>Segregação de Funções:</strong> Você está autenticado como{" "}
           <code>{actorId}</code> ({roles.join(", ")}). Confira o PDF oficial e o{" "}
           <strong>Histórico</strong> de alterações antes de homologar a publicação.
         </div>
@@ -393,7 +393,7 @@ export default function GestaoEditaisClient({
                             onClick={() => transicionar(c.codigo, "PUBLICADO")}
                             className="btn-solid-brand"
                           >
-                            Homologar Publicação (4 Olhos)
+                            Homologar Publicação
                           </button>
                         ) : null}
 
