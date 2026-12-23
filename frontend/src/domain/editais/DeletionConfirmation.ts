@@ -96,4 +96,25 @@ export class DeletionConfirmationRequest {
       onConfirm,
     });
   }
+
+  public static forCandidateVerificationItem(params: {
+    itemType: "FOTO" | "DOCUMENTO";
+    sha256: string;
+    docSubtypeLabel?: string;
+    onConfirm: () => void;
+  }): DeletionConfirmationRequest {
+    const isPhoto = params.itemType === "FOTO";
+    return new DeletionConfirmationRequest({
+      verb: "Remover",
+      categoryLabel: isPhoto ? "Foto do Candidato" : "Documento Oficial com Foto",
+      identifier: isPhoto ? "FOTO-PERFIL" : params.docSubtypeLabel || "DOC-IDENTIDADE",
+      title: isPhoto
+        ? "Foto de Identificação do Painel do Candidato"
+        : `Documento Oficial com Foto (${params.docSubtypeLabel || "Identidade"})`,
+      details:
+        `Hash SHA-256 do arquivo vinculado: ${params.sha256.slice(0, 24)}... • ` +
+        `Ao remover este item, seu selo 'Candidato Verificado' ficará pendente até novo envio.`,
+      onConfirm: params.onConfirm,
+    });
+  }
 }

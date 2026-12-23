@@ -8,6 +8,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
 from apps.core_audit.models import AuditLogEntry
@@ -203,3 +204,104 @@ def test_candidate_registration_login_enrollment_and_idor_isolation(certame_aber
     assert len(me_a["inscricoes"]) == 1
     assert len(me_b["inscricoes"]) == 0
     assert AuditLogEntry.objects.filter(action="CANDIDATE_ACCOUNT_REGISTERED").count() == 2
+
+
+@pytest.mark.django_db
+def test_candidate_verification_photo_id_document_and_birth_date_enforcement():
+    client = Client()
+
+    # 1. Valida obrigatoriedade e idade mínima na data de nascimento
+    resp_underage = client.post(
+        "/api/v1/inscricoes/auth/cadastro",
+        data=json.dumps(
+            {
+                "nome_completo": "Jovem Teste Idade",
+                "cpf": "39053344705",
+                "email": "jovem@example.org",
+                "data_nascimento": "2020-05-01",
+                "senha": "SenhaForte@2026",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert resp_underage.status_code == 422
+
+    # 2. Cadastro válido inicia com cadastro_verificado == False
+    resp_ok = client.post(
+        "/api/v1/inscricoes/auth/cadastro",
+        data=json.dumps(
+            {
+                "nome_completo": "Antonio Felipe Exemplo",
+                "cpf": "39053344705",
+                "email": "antonio.verif@example.org",
+                "data_nascimento": "1990-07-15",
+                "senha": "SenhaForte@2026",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert resp_ok.status_code == 201
+    token = resp_ok.json()["token"]
+    assert resp_ok.json()["candidato"]["cadastro_verificado"] is False
+
+    # 3. Foto de perfil rejeita PDF (exige PNG ou JPEG) e aceita PNG autêntico
+    fake_pdf = SimpleUploadedFile("doc.pdf", b"%PDF-1.4\nconteudo", content_type="application/pdf")
+    resp_bad_photo = client.post(
+        "/api/v1/inscricoes/me/verificacao/foto",
+        data={"arquivo": fake_pdf},
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    assert resp_bad_photo.status_code == 422
+
+    valid_png = SimpleUploadedFile(
+        "foto3x4.png",
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfakeimagebytes",
+        content_type="image/png",
+    )
+    resp_photo = client.post(
+        "/api/v1/inscricoes/me/verificacao/foto",
+        data={"arquivo": valid_png},
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    assert resp_photo.status_code == 200
+    assert resp_photo.json()["possui_foto"] is True
+    assert resp_photo.json()["cadastro_verificado"] is False
+
+    # 4. Stream privado da foto retorna 200 image/png com no-store
+    resp_get_photo = client.get(
+        "/api/v1/inscricoes/me/verificacao/foto",
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    assert resp_get_photo.status_code == 200
+    assert resp_get_photo["Content-Type"] == "image/png"
+    assert "no-store" in resp_get_photo["Cache-Control"]
+
+    # 5. Upload do documento oficial com foto ativa automaticamente `cadastro_verificado = True`
+    id_pdf = SimpleUploadedFile(
+        "rg_frente_verso.pdf",
+        b"%PDF-1.4\nRG OFICIAL COM FOTO",
+        content_type="application/pdf",
+    )
+    resp_doc = client.post(
+        "/api/v1/inscricoes/me/verificacao/documento",
+        data={"tipo_documento": "RG_CIN", "arquivo": id_pdf},
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    assert resp_doc.status_code == 200
+    perfil_verificado = resp_doc.json()
+    assert perfil_verificado["possui_documento_foto"] is True
+    assert perfil_verificado["doc_identidade_tipo"] == "RG_CIN"
+    assert perfil_verificado["cadastro_verificado"] is True
+    assert perfil_verificado["verificado_em"] != ""
+
+    # 6. Remoção confirmada desativa o selo e grava auditoria
+    resp_del = client.delete(
+        "/api/v1/inscricoes/me/verificacao/foto",
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    assert resp_del.status_code == 200
+    assert resp_del.json()["possui_foto"] is False
+    assert resp_del.json()["cadastro_verificado"] is False
+    assert AuditLogEntry.objects.filter(action="CANDIDATE_PROFILE_PHOTO_UPLOADED").exists()
+    assert AuditLogEntry.objects.filter(action="CANDIDATE_ID_DOCUMENT_UPLOADED").exists()
+    assert AuditLogEntry.objects.filter(action="CANDIDATE_VERIFICATION_ITEM_REMOVED").exists()

@@ -8,8 +8,9 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
 from django.db import transaction
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import File, Form, Router, Schema, UploadedFile
@@ -63,6 +64,13 @@ class CandidatoPerfilOut(Schema):
     cpf_mascarado: str
     email: str
     data_nascimento: str
+    possui_foto: bool
+    foto_sha256: str
+    possui_documento_foto: bool
+    doc_identidade_tipo: str
+    doc_identidade_sha256: str
+    cadastro_verificado: bool
+    verificado_em: str
 
 
 class CandidatoAuthOut(Schema):
@@ -173,6 +181,13 @@ def _serialize_perfil(cand: CandidatoProfile) -> CandidatoPerfilOut:
         cpf_mascarado=cand.cpf_mascarado,
         email=cand.email,
         data_nascimento=cand.data_nascimento.isoformat(),
+        possui_foto=cand.possui_foto,
+        foto_sha256=cand.foto_sha256,
+        possui_documento_foto=cand.possui_documento_foto,
+        doc_identidade_tipo=cand.doc_identidade_tipo,
+        doc_identidade_sha256=cand.doc_identidade_sha256,
+        cadastro_verificado=cand.cadastro_verificado,
+        verificado_em=cand.verificado_em.isoformat() if cand.verificado_em else "",
     )
 
 
@@ -271,8 +286,14 @@ def cadastrar_candidato(request: HttpRequest, payload: CandidatoCadastroIn):
         raise HttpError(422, "A senha deve possuir no mínimo 8 caracteres.")
 
     hoje = timezone.localdate()
-    if payload.data_nascimento >= hoje or (hoje.year - payload.data_nascimento.year) > 115:
-        raise HttpError(422, "Data de nascimento inválida.")
+    idade_anos = hoje.year - payload.data_nascimento.year - (
+        (hoje.month, hoje.day) < (payload.data_nascimento.month, payload.data_nascimento.day)
+    )
+    if payload.data_nascimento >= hoje or idade_anos < 14 or idade_anos > 115:
+        raise HttpError(
+            422,
+            "Informe uma data de nascimento válida (idade mínima de 14 anos para cadastro).",
+        )
 
     cpf_digest = hash_cpf_lookup(clean_cpf)
     if CandidatoProfile.objects.filter(cpf_hash=cpf_digest).exists():
@@ -458,6 +479,105 @@ def obter_painel_do_candidato(request: HttpRequest):
         candidato=_serialize_perfil(candidato),
         inscricoes=[_serialize_inscricao(i) for i in inscricoes],
     )
+
+
+@router.post("/me/verificacao/foto", response=CandidatoPerfilOut, auth=candidato_auth)
+def enviar_foto_verificacao_candidato(
+    request: HttpRequest,
+    arquivo: UploadedFile = File(...),  # noqa: B008
+):
+    """Recebe foto PNG/JPEG do candidato e armazena em `s2-docs-private`."""
+    candidato: CandidatoProfile = request.auth
+    try:
+        candidato.salvar_foto_verificacao(file_bytes=arquivo.read())
+    except ValidationError as exc:
+        msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+        raise HttpError(422, msg) from exc
+    return _serialize_perfil(candidato)
+
+
+@router.get("/me/verificacao/foto", auth=candidato_auth)
+def obter_minha_foto_verificacao(request: HttpRequest):
+    """Stream privado da foto do próprio candidato autenticado (anti-IDOR)."""
+    candidato: CandidatoProfile = request.auth
+    if not candidato.possui_foto:
+        raise HttpError(404, "Candidato ainda não enviou foto de identificação.")
+    try:
+        with default_storage.open(candidato.foto_storage_key, "rb") as fp:
+            img_bytes = fp.read()
+    except OSError as exc:
+        raise HttpError(404, "Foto não localizada no armazenamento privado.") from exc
+
+    resp = HttpResponse(img_bytes, content_type=candidato.foto_content_type or "image/jpeg")
+    resp["Cache-Control"] = "private, no-store, max-age=0"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@router.post("/me/verificacao/documento", response=CandidatoPerfilOut, auth=candidato_auth)
+def enviar_documento_com_foto_candidato(
+    request: HttpRequest,
+    tipo_documento: str = Form("RG_CIN"),  # noqa: B008
+    arquivo: UploadedFile = File(...),  # noqa: B008
+):
+    """Recebe documento oficial com foto (PDF/PNG/JPEG) e armazena em `s2-docs-private`."""
+    candidato: CandidatoProfile = request.auth
+    try:
+        candidato.salvar_documento_com_foto(
+            file_bytes=arquivo.read(),
+            tipo_documento=tipo_documento,
+        )
+    except ValidationError as exc:
+        msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+        raise HttpError(422, msg) from exc
+    return _serialize_perfil(candidato)
+
+
+@router.get("/me/verificacao/documento", auth=candidato_auth)
+@transaction.atomic
+def visualizar_meu_documento_com_foto(request: HttpRequest):
+    """Stream privado e auditado do documento oficial com foto para conferência do titular."""
+    candidato: CandidatoProfile = request.auth
+    if not candidato.possui_documento_foto:
+        raise HttpError(404, "Documento oficial com foto ainda não enviado.")
+    try:
+        with default_storage.open(candidato.doc_identidade_storage_key, "rb") as fp:
+            doc_bytes = fp.read()
+    except OSError as exc:
+        raise HttpError(404, "Documento não localizado no armazenamento privado.") from exc
+
+    AuditLogEntry.objects.create(
+        actor_id=f"cand:{candidato.pk}",
+        actor_role=SystemRole.CANDIDATO,
+        action="DOCUMENT_ACCESSED",
+        entity_type="CandidatoProfile",
+        entity_id=str(candidato.pk),
+        after_hash=candidato.doc_identidade_sha256,
+        diff_payload={"categoria": "DOC_IDENTIDADE_VERIFICACAO"},
+    )
+    mime = candidato.doc_identidade_content_type or "application/pdf"
+    ext = "pdf" if mime == "application/pdf" else ("png" if mime == "image/png" else "jpg")
+    resp = HttpResponse(doc_bytes, content_type=mime)
+    resp["Content-Disposition"] = f'inline; filename="documento-identidade.{ext}"'
+    resp["Cache-Control"] = "private, no-store, max-age=0"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@router.delete("/me/verificacao/foto", response=CandidatoPerfilOut, auth=candidato_auth)
+def remover_foto_verificacao_candidato(request: HttpRequest):
+    """Remove foto de verificação do perfil do candidato mediante confirmação prévia."""
+    candidato: CandidatoProfile = request.auth
+    candidato.remover_artefato_verificacao(alvo="foto")
+    return _serialize_perfil(candidato)
+
+
+@router.delete("/me/verificacao/documento", response=CandidatoPerfilOut, auth=candidato_auth)
+def remover_documento_verificacao_candidato(request: HttpRequest):
+    """Remove documento com foto de verificação do perfil do candidato mediante confirmação."""
+    candidato: CandidatoProfile = request.auth
+    candidato.remover_artefato_verificacao(alvo="documento")
+    return _serialize_perfil(candidato)
 
 
 def _resolver_metodo_pagamento(certame: Certame, preferido: str) -> str:

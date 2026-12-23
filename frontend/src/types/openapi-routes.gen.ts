@@ -47,6 +47,8 @@ export const OPENAPI_PATHS = [
   "/api/v1/inscricoes/editais-abertos",
   "/api/v1/inscricoes/me",
   "/api/v1/inscricoes/me/inscrever",
+  "/api/v1/inscricoes/me/verificacao/documento",
+  "/api/v1/inscricoes/me/verificacao/foto",
   "/api/v1/inscricoes/me/{inscricao_id}/documentos",
   "/api/v1/inscricoes/protocolo/{protocolo}",
   "/api/v1/recursos/protocolo/{protocolo}",

@@ -44,6 +44,24 @@ class CandidatoProfile(SoftArchiveAuditModel):
     cpf_mascarado = models.CharField(max_length=16, editable=False)
     data_nascimento = models.DateField()
     dados_medicos_encrypted = models.TextField(blank=True, default="", editable=False)
+    foto_storage_key = models.CharField(max_length=255, blank=True, default="", editable=False)
+    foto_content_type = models.CharField(max_length=64, blank=True, default="", editable=False)
+    foto_sha256 = models.CharField(max_length=64, blank=True, default="", editable=False)
+    doc_identidade_tipo = models.CharField(max_length=40, blank=True, default="")
+    doc_identidade_storage_key = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        editable=False,
+    )
+    doc_identidade_content_type = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        editable=False,
+    )
+    doc_identidade_sha256 = models.CharField(max_length=64, blank=True, default="", editable=False)
+    verificado_em = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "inscricoes_candidato_profile"
@@ -54,6 +72,148 @@ class CandidatoProfile(SoftArchiveAuditModel):
     @property
     def nome_exibicao(self) -> str:
         return self.nome_social.strip() or self.nome_completo
+
+    @property
+    def possui_foto(self) -> bool:
+        return bool(self.foto_storage_key and self.foto_sha256)
+
+    @property
+    def possui_documento_foto(self) -> bool:
+        return bool(self.doc_identidade_storage_key and self.doc_identidade_sha256)
+
+    @property
+    def cadastro_verificado(self) -> bool:
+        return bool(self.possui_foto and self.possui_documento_foto and self.data_nascimento)
+
+    def _sincronizar_selo_verificado(self) -> None:
+        if self.cadastro_verificado and self.verificado_em is None:
+            self.verificado_em = timezone.now()
+        elif not self.cadastro_verificado and self.verificado_em is not None:
+            self.verificado_em = None
+
+    @transaction.atomic
+    def salvar_foto_verificacao(
+        self,
+        *,
+        file_bytes: bytes,
+        persist_to_storage: bool = True,
+    ) -> None:
+        mime_type, ext, sha256_hex = validate_upload_magic_bytes(
+            file_bytes,
+            max_bytes=5 * 1024 * 1024,
+        )
+        if mime_type not in {"image/png", "image/jpeg"}:
+            raise ValidationError("A foto do candidato deve estar em formato PNG ou JPEG.")
+
+        opaque_key = f"candidatos/verificacao/foto/{uuid.uuid4()}.{ext}"
+        if persist_to_storage:
+            default_storage.save(opaque_key, ContentFile(file_bytes))
+
+        self.foto_storage_key = opaque_key
+        self.foto_content_type = mime_type
+        self.foto_sha256 = sha256_hex
+        self._sincronizar_selo_verificado()
+        self.save(
+            update_fields=[
+                "foto_storage_key",
+                "foto_content_type",
+                "foto_sha256",
+                "verificado_em",
+                "updated_at",
+            ]
+        )
+        AuditLogEntry.objects.create(
+            actor_id=f"cand:{self.pk}",
+            actor_role=SystemRole.CANDIDATO,
+            action="CANDIDATE_PROFILE_PHOTO_UPLOADED",
+            entity_type="CandidatoProfile",
+            entity_id=str(self.pk),
+            after_hash=sha256_hex,
+            diff_payload={
+                "content_type": mime_type,
+                "tamanho_bytes": len(file_bytes),
+                "cadastro_verificado": self.cadastro_verificado,
+            },
+        )
+
+    @transaction.atomic
+    def salvar_documento_com_foto(
+        self,
+        *,
+        file_bytes: bytes,
+        tipo_documento: str,
+        persist_to_storage: bool = True,
+    ) -> None:
+        mime_type, ext, sha256_hex = validate_upload_magic_bytes(
+            file_bytes,
+            max_bytes=10 * 1024 * 1024,
+        )
+        tipos_aceitos = {"RG_CIN", "CNH", "PASSAPORTE", "CONSELHO_CLASSE", "CTPS"}
+        tipo_norm = (tipo_documento or "RG_CIN").strip().upper()
+        if tipo_norm not in tipos_aceitos:
+            tipo_norm = "RG_CIN"
+
+        opaque_key = f"candidatos/verificacao/identidade/{uuid.uuid4()}.{ext}"
+        if persist_to_storage:
+            default_storage.save(opaque_key, ContentFile(file_bytes))
+
+        self.doc_identidade_tipo = tipo_norm
+        self.doc_identidade_storage_key = opaque_key
+        self.doc_identidade_content_type = mime_type
+        self.doc_identidade_sha256 = sha256_hex
+        self._sincronizar_selo_verificado()
+        self.save(
+            update_fields=[
+                "doc_identidade_tipo",
+                "doc_identidade_storage_key",
+                "doc_identidade_content_type",
+                "doc_identidade_sha256",
+                "verificado_em",
+                "updated_at",
+            ]
+        )
+        AuditLogEntry.objects.create(
+            actor_id=f"cand:{self.pk}",
+            actor_role=SystemRole.CANDIDATO,
+            action="CANDIDATE_ID_DOCUMENT_UPLOADED",
+            entity_type="CandidatoProfile",
+            entity_id=str(self.pk),
+            after_hash=sha256_hex,
+            diff_payload={
+                "tipo_documento": tipo_norm,
+                "content_type": mime_type,
+                "tamanho_bytes": len(file_bytes),
+                "cadastro_verificado": self.cadastro_verificado,
+            },
+        )
+
+    @transaction.atomic
+    def remover_artefato_verificacao(self, *, alvo: str) -> None:
+        if alvo == "foto":
+            prev_sha = self.foto_sha256
+            self.foto_storage_key = ""
+            self.foto_content_type = ""
+            self.foto_sha256 = ""
+        elif alvo == "documento":
+            prev_sha = self.doc_identidade_sha256
+            self.doc_identidade_tipo = ""
+            self.doc_identidade_storage_key = ""
+            self.doc_identidade_content_type = ""
+            self.doc_identidade_sha256 = ""
+        else:
+            raise ValidationError("Alvo inválido para remoção de verificação.")
+
+        self._sincronizar_selo_verificado()
+        self.save()
+        AuditLogEntry.objects.create(
+            actor_id=f"cand:{self.pk}",
+            actor_role=SystemRole.CANDIDATO,
+            action="CANDIDATE_VERIFICATION_ITEM_REMOVED",
+            entity_type="CandidatoProfile",
+            entity_id=str(self.pk),
+            before_hash=prev_sha,
+            diff_payload={"item_removido": alvo, "cadastro_verificado": False},
+        )
 
     def save(self, *args, **kwargs):
         if self.nome_completo:
@@ -106,6 +266,14 @@ class CandidatoProfile(SoftArchiveAuditModel):
         self.cpf_encrypted = ""
         self.cpf_mascarado = "***.***.***-**"
         self.dados_medicos_encrypted = ""
+        self.foto_storage_key = ""
+        self.foto_content_type = ""
+        self.foto_sha256 = ""
+        self.doc_identidade_tipo = ""
+        self.doc_identidade_storage_key = ""
+        self.doc_identidade_content_type = ""
+        self.doc_identidade_sha256 = ""
+        self.verificado_em = None
         self.anonymized_at = timezone.now()
         self.save()
         AuditLogEntry.objects.create(

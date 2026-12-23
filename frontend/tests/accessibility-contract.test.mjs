@@ -148,3 +148,21 @@ test("Ações de remover/arquivar cargos e cronograma exigem modal alertdialog m
   assert.match(newClient, /ConfirmActionModal/);
   assert.match(newClient, /DeletionConfirmationRequest/);
 });
+
+test("Banner do Candidato exibe foto à esquerda, tag Sessão Autenticada Segura limpa e painel de verificação", () => {
+  const candPage = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/app/candidato/page.tsx"),
+    "utf-8"
+  );
+  const verifCard = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/app/candidato/VerificacaoCandidatoCard.tsx"),
+    "utf-8"
+  );
+
+  assert.match(candPage, /candidate-banner-identity/);
+  assert.match(candPage, /candidate-avatar-frame/);
+  assert.match(candPage, /Sessão Autenticada Segura/);
+  assert.doesNotMatch(candPage, /Sessão Autenticada Segura \(HttpOnly\)/);
+  assert.match(candPage, /VerificacaoCandidatoCard/);
+  assert.match(verifCard, /ConfirmActionModal/);
+});

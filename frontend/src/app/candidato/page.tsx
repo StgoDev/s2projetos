@@ -3,6 +3,7 @@ import Link from "next/link";
 import CandidatoAuthTabs from "./CandidatoAuthTabs";
 import CandidatoLogoutButton from "./CandidatoLogoutButton";
 import DocumentoUploadBox from "./DocumentoUploadBox";
+import VerificacaoCandidatoCard from "./VerificacaoCandidatoCard";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,13 @@ interface CandidatoPerfil {
   cpf_mascarado: string;
   email: string;
   data_nascimento: string;
+  possui_foto: boolean;
+  foto_sha256: string;
+  possui_documento_foto: boolean;
+  doc_identidade_tipo: string;
+  doc_identidade_sha256: string;
+  cadastro_verificado: boolean;
+  verificado_em: string;
 }
 
 interface CobrancaResumo {
@@ -139,6 +147,24 @@ async function buscarProtocoloRapido(protocolo: string): Promise<ProtocoloPublic
   } catch {
     return null;
   }
+}
+
+function formatarDataNascimentoBr(isoDate: string): string {
+  const parts = (isoDate || "").split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return isoDate;
+}
+
+function obterIniciaisCandidato(nome: string): string {
+  const tokens = (nome || "")
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length > 1 && !["DE", "DA", "DO", "DAS", "DOS"].includes(t));
+  if (tokens.length === 0) return "S2";
+  if (tokens.length === 1) return tokens[0].slice(0, 2).toUpperCase();
+  return `${tokens[0][0]}${tokens[tokens.length - 1][0]}`.toUpperCase();
 }
 
 export default async function CandidatoPortalPage({
@@ -269,23 +295,75 @@ export default async function CandidatoPortalPage({
   }
 
   const { candidato, inscricoes } = painel;
+  const dataNascBr = formatarDataNascimentoBr(candidato.data_nascimento);
 
   return (
     <section aria-labelledby="painel-logado-heading">
       <div className="candidate-banner">
-        <div>
-          <span className="hero-tag" style={{ marginBottom: "0.4rem" }}>
-            Sessão Autenticada Segura (HttpOnly)
-          </span>
-          <h1 id="painel-logado-heading" style={{ margin: "0 0 0.25rem", fontSize: "1.65rem" }}>
-            Olá, {candidato.nome_exibicao}
-          </h1>
-          <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.95rem" }}>
-            CPF: <code>{candidato.cpf_mascarado}</code> • E-mail: {candidato.email}
-          </p>
+        <div className="candidate-banner-identity">
+          <div
+            className="candidate-avatar-frame"
+            aria-label={
+              candidato.possui_foto
+                ? `Foto cadastrada de ${candidato.nome_exibicao}`
+                : `Iniciais de ${candidato.nome_exibicao}`
+            }
+          >
+            {candidato.possui_foto ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={`/api/candidato/verificacao/foto?v=${candidato.foto_sha256.slice(0, 12)}`}
+                alt={`Foto de ${candidato.nome_exibicao}`}
+                className="candidate-avatar-img"
+              />
+            ) : (
+              <span className="candidate-avatar-initials" aria-hidden="true">
+                {obterIniciaisCandidato(candidato.nome_exibicao)}
+              </span>
+            )}
+          </div>
+
+          <div>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "0.5rem",
+                marginBottom: "0.4rem",
+              }}
+            >
+              <span className="hero-tag" style={{ marginBottom: 0 }}>
+                Sessão Autenticada Segura
+              </span>
+              {candidato.cadastro_verificado ? (
+                <span className="candidate-verified-pill">✓ Candidato Verificado</span>
+              ) : (
+                <span className="candidate-pending-pill">Verificação Pendente</span>
+              )}
+            </div>
+
+            <h1 id="painel-logado-heading" style={{ margin: "0 0 0.25rem", fontSize: "1.65rem" }}>
+              Olá, {candidato.nome_exibicao}
+            </h1>
+            <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.95rem" }}>
+              CPF: <code>{candidato.cpf_mascarado}</code> • Nascimento:{" "}
+              <strong>{dataNascBr}</strong> • E-mail: {candidato.email}
+            </p>
+          </div>
         </div>
         <CandidatoLogoutButton />
       </div>
+
+      <VerificacaoCandidatoCard
+        possuiFoto={candidato.possui_foto}
+        fotoSha256={candidato.foto_sha256}
+        possuiDocumentoFoto={candidato.possui_documento_foto}
+        docIdentidadeTipo={candidato.doc_identidade_tipo}
+        docIdentidadeSha256={candidato.doc_identidade_sha256}
+        cadastroVerificado={candidato.cadastro_verificado}
+        dataNascimentoFormatada={dataNascBr}
+      />
 
       {params.novo_protocolo ? (
         <div className="alert-success" role="status" aria-live="polite">
