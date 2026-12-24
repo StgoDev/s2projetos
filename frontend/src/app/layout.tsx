@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s | S2 Projetos (s2projetos.com.br)",
   },
   description:
-    "S2 Projetos (s2projetos.com.br): planejamento, organização e execução auditável de Concursos Públicos e Processos Seletivos, do edital à convocação, com conformidade LGPD e e-MAG.",
+    "S2 Projetos (s2projetos.com.br): planejamento, organização e execução completa de Concursos Públicos e Processos Seletivos, com segurança jurídica, transparência e conformidade com a LGPD.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -44,7 +44,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 <a href="#rodape-institucional">Rodapé [4]</a>
               </li>
             </ul>
-            <span>Conformidade Art. 37 CF/88 • LGPD • Acessibilidade WCAG 2.1 AA / e-MAG 3.1</span>
+            <span>
+              Transparência Pública • Segurança Jurídica • Proteção de Dados (LGPD) • Acessibilidade
+              Digital
+            </span>
           </div>
         </div>
 
@@ -89,8 +92,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <div className="footer-col">
               <h2>S2 Projetos (s2projetos.com.br)</h2>
               <p>
-                Plataforma especializada na gestão completa, transparente e auditável de Concursos
-                Públicos e Processos Seletivos para a Administração Pública direta e indireta.
+                A S2 Projetos atua no planejamento, organização e execução completa de Concursos
+                Públicos e Processos Seletivos, entregando segurança jurídica aos órgãos públicos e
+                transparência aos candidatos.
               </p>
             </div>
 
@@ -121,7 +125,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
           <div className="footer-bottom">
             <span>© {new Date().getFullYear()} S2 Projetos — Todos os direitos reservados.</span>
-            <span>Integridade criptográfica SHA-256 • Dados sensíveis protegidos (LGPD)</span>
+            <span>
+              Documentos oficiais com autenticidade verificável • Proteção integral de dados
+              pessoais (LGPD)
+            </span>
           </div>
         </footer>
       </body>
