@@ -484,6 +484,7 @@ class AtendimentoEspecializado(SoftArchiveAuditModel):
 
 
 class CategoriaDocumento(models.TextChoices):
+    COMPROVANTE_PAGAMENTO = "COMPROVANTE_PAGAMENTO", "Comprovante de Pagamento da Taxa"
     IDENTIDADE = "IDENTIDADE", "Documento Civil de Identificação"
     ISENCAO_CADUNICO = "ISENCAO_CADUNICO", "Comprovante de Isenção / CadÚnico"
     LAUDO_MEDICO_PCD = "LAUDO_MEDICO_PCD", "Laudo Médico Biopsicossocial (PcD)"
@@ -533,6 +534,10 @@ class DocumentoCandidato(SoftArchiveAuditModel):
         persist_to_storage: bool = True,
     ) -> DocumentoCandidato:
         mime_type, ext, sha256_hex = validate_upload_magic_bytes(file_bytes)
+        if categoria == CategoriaDocumento.TITULOS and mime_type != "application/pdf":
+            raise ValidationError(
+                "A Prova de Títulos exige envio de arquivo único em formato PDF (.pdf)."
+            )
         opaque_key = build_opaque_s3_key(
             certame_id=str(inscricao.certame_id),
             category=categoria,
@@ -611,3 +616,49 @@ class DocumentoCandidato(SoftArchiveAuditModel):
             },
         )
         return default_storage.url(self.storage_key)
+
+    @transaction.atomic
+    def ler_bytes_auditado(
+        self,
+        *,
+        actor_id: str,
+        actor_role: str,
+        actor_candidato_id: uuid.UUID | None = None,
+    ) -> bytes:
+        """Valida RBAC/anti-IDOR, grava auditoria e retorna os bytes do bucket privado."""
+        is_owner = (
+            actor_candidato_id is not None
+            and actor_candidato_id == self.inscricao.candidato_id
+        )
+
+        if actor_role == SystemRole.CANDIDATO and not is_owner:
+            raise PermissionDenied("Acesso bloqueado (anti-IDOR): documento pertence a outro CPF.")
+
+        if self.eh_dado_sensivel and not is_owner:
+            allowed_sensitive_roles = {
+                SystemRole.PERICIA_PCD,
+                SystemRole.COMISSAO_COTAS,
+                SystemRole.AUDITOR_CONTROLE_INTERNO,
+            }
+            if actor_role not in allowed_sensitive_roles:
+                raise PermissionDenied(
+                    "Acesso a laudo/dado sensível restrito à perícia, comissão ou titular (LGPD)."
+                )
+
+        with default_storage.open(self.storage_key, "rb") as fp:
+            raw_bytes = fp.read()
+
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="DOCUMENT_ACCESSED",
+            entity_type="DocumentoCandidato",
+            entity_id=str(self.pk),
+            after_hash=self.arquivo_sha256,
+            diff_payload={
+                "categoria": self.categoria,
+                "eh_dado_sensivel": self.eh_dado_sensivel,
+                "modo": "stream_privado_autenticado",
+            },
+        )
+        return raw_bytes

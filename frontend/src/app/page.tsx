@@ -158,7 +158,7 @@ export default async function HomePage() {
         <div className="section-header">
           <span className="section-eyebrow">Serviços Online</span>
           <h2 id="acessos-heading" className="section-title">
-            Acesso rápido para candidatos e cidadãos
+            Acesso rápido para candidatos
           </h2>
           <p className="section-lead">
             Consulte editais em andamento, realize sua inscrição ou acompanhe suas solicitações em

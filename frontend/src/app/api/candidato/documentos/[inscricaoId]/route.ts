@@ -28,17 +28,17 @@ export async function POST(
   }
 
   const arquivo = incomingForm.get("arquivo");
-  const categoria = String(incomingForm.get("categoria") || "TITULOS");
+  const categoria = String(incomingForm.get("categoria") || "COMPROVANTE_PAGAMENTO");
   if (!(arquivo instanceof Blob)) {
     return NextResponse.json(
-      { detail: "Selecione um arquivo PDF para envio privado." },
+      { detail: "Selecione um arquivo válido (PDF, PNG ou JPEG) para envio privado." },
       { status: 422, headers: { "Cache-Control": "private, no-store, max-age=0" } }
     );
   }
 
   const upstreamForm = new FormData();
   const filename =
-    "name" in arquivo && typeof arquivo.name === "string" ? arquivo.name : "documento.pdf";
+    "name" in arquivo && typeof arquivo.name === "string" ? arquivo.name : "comprovante.bin";
   upstreamForm.append("categoria", categoria);
   upstreamForm.append("arquivo", arquivo, filename);
 

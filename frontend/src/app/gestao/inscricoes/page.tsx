@@ -19,7 +19,24 @@ interface PanoramaInscFinanceiro {
     cpf_mascarado: string;
     modalidade: string;
     status: string;
+    comprovante_pendente?: boolean;
     cci_emitido: boolean;
+  }[];
+  comprovantes_pendentes: {
+    inscricao_id: string;
+    documento_id: string;
+    protocolo: string;
+    certame_codigo: string;
+    cargo_codigo: string;
+    candidato_nome: string;
+    cpf_mascarado: string;
+    nosso_numero: string;
+    metodo_pagamento: string;
+    valor_nominal: string;
+    content_type: string;
+    tamanho_bytes: number;
+    arquivo_sha256: string;
+    enviado_em: string;
   }[];
   isencoes: {
     id: string;
@@ -47,25 +64,32 @@ export default async function GestaoInscricoesPage() {
   ]);
   const dados = await staffBackendGet<PanoramaInscFinanceiro>("inscricoes/", token);
   const canJudge = hasAnyStaffRole(session.operador.roles, ["GESTOR_EDITAL", "HOMOLOGADOR"]);
+  const canReconcileFinance = hasAnyStaffRole(session.operador.roles, [
+    "FINANCEIRO",
+    "GESTOR_EDITAL",
+    "HOMOLOGADOR",
+  ]);
 
   return (
     <section aria-labelledby="gestao-insc-heading">
       <div className="section-header" style={{ marginBottom: "1.25rem" }}>
         <span className="section-eyebrow">Módulo Administrativo 02 • Operação &amp; Receita</span>
         <h1 id="gestao-insc-heading" className="section-title">
-          Inscrições, Isenções e Conciliação Financeira
+          Inscrições, Comprovantes, Isenções e Conciliação Financeira
         </h1>
         <p className="section-lead">
-          Triagem auditada com CPF mascarado por padrão, disparo assíncrono de CCI e painel
-          contábil por certame.
+          Conferência auditada de comprovantes enviados pelos candidatos, triagem de isenções,
+          disparo de CCI e painel contábil por certame.
         </p>
       </div>
 
       <GestaoInscricoesClient
         inscricoes={dados?.inscricoes || []}
+        comprovantesPendentes={dados?.comprovantes_pendentes || []}
         isencoes={dados?.isencoes || []}
         arrecadacao={dados?.arrecadacao || []}
         canJudge={canJudge}
+        canReconcileFinance={canReconcileFinance}
       />
     </section>
   );

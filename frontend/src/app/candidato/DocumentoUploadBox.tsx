@@ -8,16 +8,33 @@ import { useAsyncAction } from "@/hooks/useAsyncAction";
 interface DocumentoUploadBoxProps {
   inscricaoId: string;
   exigeTitulos: boolean;
+  aguardandoPagamento?: boolean;
+  comprovanteEnviado?: boolean;
 }
 
 export default function DocumentoUploadBox({
   inscricaoId,
   exigeTitulos,
+  aguardandoPagamento = false,
+  comprovanteEnviado = false,
 }: DocumentoUploadBoxProps) {
   const { opState, isBusy, runAction } = useAsyncAction();
-  const [categoria, setCategoria] = useState(exigeTitulos ? "TITULOS" : "IDENTIDADE");
+
+  const defaultCategoria =
+    aguardandoPagamento && !comprovanteEnviado
+      ? "COMPROVANTE_PAGAMENTO"
+      : exigeTitulos
+        ? "TITULOS"
+        : "COMPROVANTE_PAGAMENTO";
+
+  const [categoria, setCategoria] = useState(defaultCategoria);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
+
+  const ehProvaTitulos = categoria === "TITULOS";
+  const acceptFormat = ehProvaTitulos
+    ? "application/pdf,.pdf"
+    : "application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg";
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const inputEl = e.target;
@@ -30,7 +47,9 @@ export default function DocumentoUploadBox({
 
     await runAction(
       `upload-doc-${inscricaoId}`,
-      `Enviando "${file.name}" e validando assinatura digital...`,
+      categoria === "COMPROVANTE_PAGAMENTO"
+        ? `Enviando comprovante de pagamento "${file.name}" para conferência financeira...`
+        : `Enviando "${file.name}" ao cofre seguro LGPD...`,
       async () => {
         try {
           const formData = new FormData();
@@ -43,17 +62,19 @@ export default function DocumentoUploadBox({
           });
           const data = await resp.json();
           if (!resp.ok) {
-            setErro(data?.detail || "Não foi possível armazenar o documento.");
+            setErro(data?.detail || "Não foi possível armazenar o arquivo.");
             return false;
           }
           setMensagem(
-            `Arquivo anexado com sucesso no cofre privado LGPD (Código: ${String(
-              data.arquivo_sha256
-            ).slice(0, 16)}...).`
+            categoria === "COMPROVANTE_PAGAMENTO"
+              ? "Comprovante recebido com segurança! Nossa equipe financeira fará a conferência para confirmar sua inscrição."
+              : `Documento anexado com sucesso no cofre privado LGPD (Código: ${String(
+                  data.arquivo_sha256
+                ).slice(0, 16)}...).`
           );
           return true;
         } catch {
-          setErro("Falha de conexão ao enviar arquivo PDF.");
+          setErro("Falha de conexão ao enviar o arquivo.");
           return false;
         }
       },
@@ -64,39 +85,54 @@ export default function DocumentoUploadBox({
   return (
     <div
       style={{
-        marginTop: "0.85rem",
-        padding: "0.85rem 1rem",
+        marginTop: "0.9rem",
+        padding: "0.95rem 1.05rem",
         borderRadius: "8px",
-        border: "1px solid #cbd5e1",
-        background: "#ffffff",
+        border: aguardandoPagamento && !comprovanteEnviado ? "1.5px solid #0284c7" : "1px solid #cbd5e1",
+        background: aguardandoPagamento && !comprovanteEnviado ? "#f8fafc" : "#ffffff",
       }}
     >
-      <strong>Envio Seguro de Documentos / Prova de Títulos (PDF — Cofre Privado LGPD)</strong>
+      <strong>
+        Envio Seguro de Comprovante de Pagamento, Documentos e Prova de Títulos (Cofre Privado LGPD)
+      </strong>
+      <p className="form-hint" style={{ marginTop: "0.2rem", marginBottom: "0.6rem" }}>
+        {ehProvaTitulos
+          ? "Formato exigido para Prova de Títulos: arquivo único em PDF (.pdf, até 10 MB)."
+          : "Formatos aceitos para comprovantes e documentos: PDF, PNG ou JPG (foto/comprovante do app bancário, até 10 MB)."}
+      </p>
+
       <div
         style={{
           display: "flex",
           flexWrap: "wrap",
           gap: "0.65rem",
           alignItems: "center",
-          marginTop: "0.5rem",
         }}
       >
         <select
-          aria-label="Categoria do documento para envio"
+          aria-label="Categoria do arquivo para envio"
           className="form-select"
-          style={{ maxWidth: "310px" }}
+          style={{ maxWidth: "390px" }}
           disabled={isBusy}
           value={categoria}
           onChange={(e) => setCategoria(e.target.value)}
         >
+          <option value="COMPROVANTE_PAGAMENTO">
+            Comprovante de Pagamento da Taxa (Boleto / DAM / PIX)
+          </option>
           <option value="TITULOS">Prova de Títulos + Documentos (PDF Único)</option>
           <option value="ISENCAO_CADUNICO">Requerimento de Isenção / CadÚnico / CTPS</option>
           <option value="LAUDO_MEDICO_PCD">Laudo Médico PcD (Art. 11 LGPD)</option>
           <option value="HETEROIDENTIFICACAO">Autodeclaração Étnico-Racial + Documento</option>
+          <option value="IDENTIDADE">Documento Civil Complementar</option>
         </select>
 
         <label
-          className="btn-outline-brand async-action-btn"
+          className={
+            categoria === "COMPROVANTE_PAGAMENTO" && aguardandoPagamento && !comprovanteEnviado
+              ? "btn-solid-brand async-action-btn"
+              : "btn-outline-brand async-action-btn"
+          }
           aria-busy={isBusy}
           style={{
             cursor: isBusy ? "wait" : "pointer",
@@ -109,34 +145,43 @@ export default function DocumentoUploadBox({
               <InlineSpinner size={15} />
               <span>
                 {opState.phase === "REFRESHING_VIEW"
-                  ? "Atualizando lista..."
-                  : "Enviando PDF..."}
+                  ? "Atualizando inscrição..."
+                  : "Enviando arquivo..."}
               </span>
             </>
+          ) : categoria === "COMPROVANTE_PAGAMENTO" ? (
+            comprovanteEnviado ? (
+              "Enviar Novo Comprovante"
+            ) : (
+              "Anexar Comprovante de Pagamento"
+            )
+          ) : ehProvaTitulos ? (
+            "Anexar PDF de Títulos"
           ) : (
-            "Anexar PDF"
+            "Anexar Arquivo"
           )}
           <input
             type="file"
-            accept="application/pdf,.pdf"
+            accept={acceptFormat}
             disabled={isBusy}
             onChange={handleFileChange}
             style={{ display: "none" }}
           />
         </label>
       </div>
+
       {isBusy ? (
         <p className="form-hint" style={{ color: "#075985", fontWeight: 700, margin: "0.45rem 0 0" }}>
           {opState.bannerNotice}
         </p>
       ) : null}
       {erro ? (
-        <p className="form-hint" style={{ color: "#b91c1c", margin: "0.45rem 0 0" }}>
+        <p className="form-hint" style={{ color: "#b91c1c", fontWeight: 600, margin: "0.45rem 0 0" }}>
           {erro}
         </p>
       ) : null}
       {mensagem ? (
-        <p className="form-hint" style={{ color: "#15803d", margin: "0.45rem 0 0" }}>
+        <p className="form-hint" style={{ color: "#15803d", fontWeight: 600, margin: "0.45rem 0 0" }}>
           {mensagem}
         </p>
       ) : null}

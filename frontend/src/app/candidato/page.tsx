@@ -33,11 +33,14 @@ interface CobrancaResumo {
   valor_nominal: string;
   status: string;
   vencimento_em: string;
+  observacao_conciliacao?: string;
 }
 
 interface DocumentoEnviado {
   id: string;
   categoria: string;
+  categoria_label?: string;
+  content_type?: string;
   tamanho_bytes: number;
   arquivo_sha256: string;
   created_at: string;
@@ -55,6 +58,7 @@ interface MinhaInscricao {
   taxa_inscricao: string;
   modalidade_solicitada: string;
   status: string;
+  comprovante_pagamento_enviado?: boolean;
   isencao_status: string;
   exige_titulos_na_inscricao: boolean;
   metodos_pagamento_aceitos: string[];
@@ -395,7 +399,19 @@ export default async function CandidatoPortalPage({
             </p>
           </div>
         ) : (
-          inscricoes.map((insc) => (
+          inscricoes.map((insc) => {
+            const aguardandoPag = insc.status === "AGUARDANDO_PAGAMENTO";
+            const compEnviado = Boolean(insc.comprovante_pagamento_enviado);
+            const statusLegivel =
+              insc.status === "CONFIRMADA"
+                ? "INSCRIÇÃO CONFIRMADA"
+                : aguardandoPag && compEnviado
+                  ? "COMPROVANTE EM CONFERÊNCIA FINANCEIRA"
+                  : aguardandoPag
+                    ? "AGUARDANDO PAGAMENTO"
+                    : insc.status;
+
+            return (
             <article key={insc.id} className="card" aria-labelledby={`insc-${insc.protocolo}`}>
               <div className="edital-card-header">
                 <div>
@@ -404,7 +420,7 @@ export default async function CandidatoPortalPage({
                       insc.status === "CONFIRMADA" ? "badge-status" : "badge-warn"
                     }
                   >
-                    {insc.status}
+                    {statusLegivel}
                   </span>{" "}
                   <strong>{insc.orgao_sigla}</strong> — {insc.certame_titulo}
                 </div>
@@ -436,25 +452,74 @@ export default async function CandidatoPortalPage({
                   }}
                 >
                   <strong>Dados para Pagamento ({insc.cobranca.metodo}):</strong> Situação{" "}
-                  <code>{insc.cobranca.status}</code> • Valor: R$ {insc.cobranca.valor_nominal} •
-                  Nosso Número (Boleto): <code>{insc.cobranca.nosso_numero}</code>
+                  <code>
+                    {insc.cobranca.status === "PAGA"
+                      ? "PAGA / HOMOLOGADA"
+                      : compEnviado
+                        ? "COMPROVANTE RECEBIDO — EM ANÁLISE"
+                        : insc.cobranca.status}
+                  </code>{" "}
+                  • Valor: R$ {insc.cobranca.valor_nominal} • Nosso Número (Boleto):{" "}
+                  <code>{insc.cobranca.nosso_numero}</code>
                   {insc.cobranca.txid_pix ? (
                     <>
                       {" "}
                       • Identificador PIX: <code>{insc.cobranca.txid_pix}</code>
                     </>
                   ) : null}
+                  {aguardandoPag && !compEnviado ? (
+                    <div className="form-hint" style={{ marginTop: "0.4rem", color: "#075985", fontWeight: 600 }}>
+                      Já realizou o pagamento? Anexe abaixo o comprovante (PDF, PNG ou JPG) para
+                      agilizar a conferência pela equipe financeira.
+                    </div>
+                  ) : null}
+                  {insc.cobranca.observacao_conciliacao ? (
+                    <div
+                      className="form-hint"
+                      style={{
+                        marginTop: "0.45rem",
+                        padding: "0.45rem 0.65rem",
+                        borderRadius: "6px",
+                        background:
+                          insc.cobranca.status === "PAGA" ? "#dcfce7" : "#fef2f2",
+                        color:
+                          insc.cobranca.status === "PAGA" ? "#14532d" : "#991b1b",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {insc.cobranca.observacao_conciliacao}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
               {insc.documentos && insc.documentos.length > 0 ? (
-                <div style={{ marginTop: "0.75rem" }}>
-                  <strong>Documentos Privados Recebidos ({insc.documentos.length}):</strong>
-                  <ul className="form-hint" style={{ margin: "0.3rem 0 0" }}>
+                <div style={{ marginTop: "0.85rem" }}>
+                  <strong>Arquivos e Comprovantes Enviados ({insc.documentos.length}):</strong>
+                  <ul
+                    className="form-hint"
+                    style={{
+                      margin: "0.35rem 0 0",
+                      paddingLeft: "1.15rem",
+                      display: "grid",
+                      gap: "0.35rem",
+                    }}
+                  >
                     {insc.documentos.map((d) => (
                       <li key={d.id}>
-                        <code>{d.categoria}</code> ({Math.max(1, Math.round(d.tamanho_bytes / 1024))}{" "}
-                        KB) • SHA-256: <code>{d.arquivo_sha256.slice(0, 20)}...</code>
+                        <strong>{d.categoria_label || d.categoria}</strong> (
+                        {Math.max(1, Math.round(d.tamanho_bytes / 1024))} KB) • Código:{" "}
+                        <code>{d.arquivo_sha256.slice(0, 16)}...</code>{" "}
+                        <a
+                          href={`/api/candidato/documentos/${encodeURIComponent(
+                            insc.id
+                          )}/${encodeURIComponent(d.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ fontWeight: 700, marginLeft: "0.35rem" }}
+                        >
+                          Abrir Arquivo ↗
+                        </a>
                       </li>
                     ))}
                   </ul>
@@ -464,6 +529,8 @@ export default async function CandidatoPortalPage({
               <DocumentoUploadBox
                 inscricaoId={insc.id}
                 exigeTitulos={insc.exige_titulos_na_inscricao}
+                aguardandoPagamento={aguardandoPag}
+                comprovanteEnviado={compEnviado}
               />
 
               <div className="edital-actions">
@@ -472,7 +539,8 @@ export default async function CandidatoPortalPage({
                 </Link>
               </div>
             </article>
-          ))
+            );
+          })
         )}
       </section>
 

@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse
@@ -86,11 +86,14 @@ class CobrancaResumoOut(Schema):
     valor_nominal: Decimal
     status: str
     vencimento_em: str
+    observacao_conciliacao: str = ""
 
 
 class DocumentoEnviadoOut(Schema):
     id: str
     categoria: str
+    categoria_label: str = ""
+    content_type: str = "application/pdf"
     tamanho_bytes: int
     arquivo_sha256: str
     created_at: str
@@ -108,6 +111,7 @@ class MinhaInscricaoOut(Schema):
     taxa_inscricao: Decimal
     modalidade_solicitada: str
     status: str
+    comprovante_pagamento_enviado: bool = False
     isencao_status: str
     exige_titulos_na_inscricao: bool
     metodos_pagamento_aceitos: list[str]
@@ -202,13 +206,17 @@ def _serialize_inscricao(insc: Inscricao) -> MinhaInscricaoOut:
             valor_nominal=cobranca_obj.valor_nominal,
             status=cobranca_obj.status,
             vencimento_em=cobranca_obj.vencimento_em.isoformat(),
+            observacao_conciliacao=cobranca_obj.observacao_conciliacao,
         )
 
     isencao_status = ""
     if hasattr(insc, "solicitacao_isencao") and insc.solicitacao_isencao is not None:
         isencao_status = insc.solicitacao_isencao.status
 
-    docs_qs = insc.documentos.filter(archived_at__isnull=True).order_by("-created_at")
+    docs_list = list(insc.documentos.filter(archived_at__isnull=True).order_by("-created_at"))
+    tem_comp_pagamento = any(
+        d.categoria == CategoriaDocumento.COMPROVANTE_PAGAMENTO for d in docs_list
+    )
 
     return MinhaInscricaoOut(
         id=str(insc.pk),
@@ -222,6 +230,7 @@ def _serialize_inscricao(insc: Inscricao) -> MinhaInscricaoOut:
         taxa_inscricao=insc.cargo.taxa_inscricao,
         modalidade_solicitada=insc.modalidade_solicitada,
         status=insc.status,
+        comprovante_pagamento_enviado=tem_comp_pagamento,
         isencao_status=isencao_status,
         exige_titulos_na_inscricao=insc.certame.exige_titulos_na_inscricao,
         metodos_pagamento_aceitos=list(
@@ -234,11 +243,13 @@ def _serialize_inscricao(insc: Inscricao) -> MinhaInscricaoOut:
             DocumentoEnviadoOut(
                 id=str(d.pk),
                 categoria=d.categoria,
+                categoria_label=d.get_categoria_display(),
+                content_type=d.content_type,
                 tamanho_bytes=d.tamanho_bytes,
                 arquivo_sha256=d.arquivo_sha256,
                 created_at=d.created_at.isoformat(),
             )
-            for d in docs_qs
+            for d in docs_list
         ],
     )
 
@@ -749,11 +760,50 @@ def anexar_documento_privado_candidato(
         DocumentoEnviadoOut(
             id=str(doc.pk),
             categoria=doc.categoria,
+            categoria_label=doc.get_categoria_display(),
+            content_type=doc.content_type,
             tamanho_bytes=doc.tamanho_bytes,
             arquivo_sha256=doc.arquivo_sha256,
             created_at=doc.created_at.isoformat(),
         ),
     )
+
+
+@router.get(
+    "/me/{inscricao_id}/documentos/{doc_id}/abrir",
+    auth=candidato_auth,
+)
+def visualizar_documento_da_minha_inscricao(
+    request: HttpRequest,
+    inscricao_id: str,
+    doc_id: str,
+):
+    """Stream privado e auditado de documento enviado pelo próprio candidato (anti-IDOR)."""
+    candidato: CandidatoProfile = request.auth
+    doc = get_object_or_404(
+        DocumentoCandidato.objects.select_related("inscricao"),
+        pk=doc_id,
+        inscricao_id=inscricao_id,
+        archived_at__isnull=True,
+    )
+    try:
+        raw_bytes = doc.ler_bytes_auditado(
+            actor_id=f"cand:{candidato.pk}",
+            actor_role=SystemRole.CANDIDATO,
+            actor_candidato_id=candidato.pk,
+        )
+    except PermissionDenied as exc:
+        raise HttpError(403, str(exc)) from exc
+    except OSError as exc:
+        raise HttpError(404, "Arquivo não localizado no cofre privado.") from exc
+
+    mime = doc.content_type or "application/pdf"
+    ext = "pdf" if mime == "application/pdf" else ("png" if mime == "image/png" else "jpg")
+    resp = HttpResponse(raw_bytes, content_type=mime)
+    resp["Content-Disposition"] = f'inline; filename="comprovante-{doc.categoria.lower()}.{ext}"'
+    resp["Cache-Control"] = "private, no-store, max-age=0"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @router.get("/protocolo/{protocolo}", response=InscricaoStatusOut, auth=None)
