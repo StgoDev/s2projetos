@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import InlineSpinner from "@/components/InlineSpinner";
 
 export interface SidebarNavGroup {
   groupLabel: string;
@@ -109,6 +111,11 @@ export default function GestaoSidebarNav({
   onNavigate,
 }: GestaoSidebarNavProps) {
   const pathname = usePathname() || "/gestao";
+  const [pendingHref, setPendingHref] = useState("");
+
+  useEffect(() => {
+    setPendingHref("");
+  }, [pathname]);
 
   const allHrefs = groups.flatMap((g) => g.items.map((it) => it.href));
   const matchingHrefs = allHrefs.filter(
@@ -126,6 +133,7 @@ export default function GestaoSidebarNav({
           <ul className="gestao-menu-list">
             {group.items.map((item) => {
               const active = item.href === activeHref;
+              const isNavigatingHere = pendingHref === item.href && item.href !== pathname;
               return (
                 <li key={item.href}>
                   <Link
@@ -133,16 +141,34 @@ export default function GestaoSidebarNav({
                     title={collapsed ? `${item.label} (${group.groupLabel})` : undefined}
                     aria-label={collapsed ? item.label : undefined}
                     aria-current={active ? "page" : undefined}
-                    onClick={onNavigate}
+                    aria-busy={isNavigatingHere}
+                    onClick={() => {
+                      if (item.href !== pathname) {
+                        setPendingHref(item.href);
+                      }
+                      onNavigate?.();
+                    }}
                     className={
-                      active ? "gestao-menu-link gestao-menu-link-active" : "gestao-menu-link"
+                      active || isNavigatingHere
+                        ? "gestao-menu-link gestao-menu-link-active"
+                        : "gestao-menu-link"
                     }
                   >
                     <span className="gestao-menu-link-main">
-                      <span className="gestao-menu-icon">{renderModuleIcon(item.href)}</span>
-                      {!collapsed ? <span>{item.label}</span> : null}
+                      <span className="gestao-menu-icon">
+                        {isNavigatingHere ? (
+                          <InlineSpinner size={16} />
+                        ) : (
+                          renderModuleIcon(item.href)
+                        )}
+                      </span>
+                      {!collapsed ? (
+                        <span>
+                          {isNavigatingHere ? `Abrindo ${item.label}...` : item.label}
+                        </span>
+                      ) : null}
                     </span>
-                    {active && !collapsed ? (
+                    {active && !collapsed && !isNavigatingHere ? (
                       <span className="gestao-menu-active-dot" aria-hidden="true" />
                     ) : null}
                   </Link>

@@ -1,8 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface InscricaoRow {
   id: string;
@@ -48,60 +50,77 @@ export default function GestaoInscricoesClient({
   arrecadacao,
   canJudge,
 }: Props) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
-  const [ocupado, setOcupado] = useState(false);
 
   async function decidirIsencao(id: string, deferido: boolean) {
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch(`/api/gestao/proxy/inscricoes/isencoes/${id}/decidir`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deferido,
-          parecer: deferido
-            ? "Documentação comprobatória validada conforme requisitos do edital."
-            : "Requisitos documentais não atendidos no prazo regulamentar.",
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao registrar decisão de isenção.");
-        return;
-      }
-      setMsg(`Solicitação de isenção atualizada para ${data.status}.`);
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      `isencao-${id}-${deferido ? "sim" : "nao"}`,
+      deferido
+        ? "Registrando deferimento da solicitação de isenção"
+        : "Registrando indeferimento da solicitação de isenção",
+      async () => {
+        try {
+          const resp = await fetch(`/api/gestao/proxy/inscricoes/isencoes/${id}/decidir`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              deferido,
+              parecer: deferido
+                ? "Documentação comprobatória validada conforme requisitos do edital."
+                : "Requisitos documentais não atendidos no prazo regulamentar.",
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao registrar decisão de isenção.");
+            return false;
+          }
+          setMsg(`Solicitação de isenção atualizada para ${data.status}.`);
+          return true;
+        } catch {
+          setErro("Erro de conexão ao registrar decisão.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   async function enfileirarCci(certameCodigo: string) {
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch(`/api/gestao/proxy/inscricoes/emitir-cci/${certameCodigo}`, {
-        method: "POST",
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao enfileirar emissão de CCI.");
-        return;
-      }
-      setMsg(`Worker Celery acionado: ${data.enfileirados} cartões CCI enfileirados.`);
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      `cci-${certameCodigo}`,
+      `Enfileirando geração de cartões CCI do certame ${certameCodigo}`,
+      async () => {
+        try {
+          const resp = await fetch(`/api/gestao/proxy/inscricoes/emitir-cci/${certameCodigo}`, {
+            method: "POST",
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao enfileirar emissão de CCI.");
+            return false;
+          }
+          setMsg(`Fila assíncrona acionada: ${data.enfileirados} cartões CCI enfileirados.`);
+          return true;
+        } catch {
+          setErro("Erro de conexão ao enfileirar lote de CCI.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   return (
     <div>
+      <ProcessingNoticeBar state={opState} />
+
       {erro ? (
         <div className="alert-error" role="alert">
           {erro}
@@ -141,14 +160,16 @@ export default function GestaoInscricoesClient({
                 </td>
                 <td data-label="Ação Assíncrona (Celery)">
                   {canJudge ? (
-                    <button
+                    <AsyncActionButton
                       type="button"
-                      disabled={ocupado}
+                      anyBusy={isBusy}
+                      loading={isActionBusy(`cci-${ar.certame_codigo}`)}
+                      loadingLabel="Enfileirando lote..."
                       onClick={() => enfileirarCci(ar.certame_codigo)}
                       className="btn-outline-brand"
                     >
                       Emitir Lote CCI (Celery)
-                    </button>
+                    </AsyncActionButton>
                   ) : (
                     <span>Somente leitura</span>
                   )}
@@ -192,22 +213,26 @@ export default function GestaoInscricoesClient({
                   <td data-label="Decisão">
                     {canJudge && iso.status === "PENDENTE" ? (
                       <div style={{ display: "flex", gap: "0.4rem" }}>
-                        <button
+                        <AsyncActionButton
                           type="button"
-                          disabled={ocupado}
+                          anyBusy={isBusy}
+                          loading={isActionBusy(`isencao-${iso.id}-sim`)}
+                          loadingLabel="Deferindo..."
                           onClick={() => decidirIsencao(iso.id, true)}
                           className="btn-solid-brand"
                         >
                           Deferir
-                        </button>
-                        <button
+                        </AsyncActionButton>
+                        <AsyncActionButton
                           type="button"
-                          disabled={ocupado}
+                          anyBusy={isBusy}
+                          loading={isActionBusy(`isencao-${iso.id}-nao`)}
+                          loadingLabel="Indeferindo..."
                           onClick={() => decidirIsencao(iso.id, false)}
                           className="btn-outline-brand"
                         >
                           Indeferir
-                        </button>
+                        </AsyncActionButton>
                       </div>
                     ) : (
                       <span>Concluído / Leitura</span>

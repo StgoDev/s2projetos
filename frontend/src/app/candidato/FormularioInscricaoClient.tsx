@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CargoOption {
   codigo: string;
@@ -40,7 +42,7 @@ export default function FormularioInscricaoClient({
   candidatoNome,
   cpfMascarado,
 }: FormularioInscricaoClientProps) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const metodosAceitos =
     edital.metodos_pagamento_aceitos && edital.metodos_pagamento_aceitos.length > 0
       ? edital.metodos_pagamento_aceitos
@@ -56,7 +58,7 @@ export default function FormularioInscricaoClient({
   const [tipoAtendimento, setTipoAtendimento] = useState("PROVA_AMPLIADA");
   const [descricaoAtendimento, setDescricaoAtendimento] = useState("");
   const [aceiteEdital, setAceiteEdital] = useState(false);
-  const [enviando, setEnviando] = useState(false);
+  const [etapaDetalhe, setEtapaDetalhe] = useState("");
   const [erro, setErro] = useState("");
 
   const cargoSelecionado = edital.cargos.find((c) => c.codigo === cargoCodigo);
@@ -64,49 +66,68 @@ export default function FormularioInscricaoClient({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setErro("");
-    setEnviando(true);
+    setEtapaDetalhe(
+      arquivoTitulos
+        ? "Etapa 1 de 2 — Registrando sua inscrição e gerando protocolo oficial..."
+        : "Registrando sua inscrição e gerando protocolo oficial..."
+    );
 
-    try {
-      const resp = await fetch("/api/candidato/inscrever", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          certame_slug: edital.slug,
-          cargo_codigo: cargoCodigo,
-          modalidade_solicitada: modalidade,
-          metodo_pagamento_escolhido: metodoPagamento,
-          solicitar_isencao: solicitarIsencao,
-          hipotese_isencao: solicitarIsencao ? hipoteseIsencao : "",
-          solicitar_atendimento_especial: solicitarAtendimento,
-          tipo_atendimento_especial: solicitarAtendimento ? tipoAtendimento : "",
-          descricao_atendimento_especial: solicitarAtendimento ? descricaoAtendimento : "",
-          declaracao_veracidade: aceiteEdital,
-        }),
-      });
+    await runAction(
+      "confirmar-inscricao",
+      arquivoTitulos
+        ? "Processando inscrição e enviando anexo PDF de títulos"
+        : "Gerando seu protocolo oficial de inscrição",
+      async () => {
+        try {
+          const resp = await fetch("/api/candidato/inscrever", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              certame_slug: edital.slug,
+              cargo_codigo: cargoCodigo,
+              modalidade_solicitada: modalidade,
+              metodo_pagamento_escolhido: metodoPagamento,
+              solicitar_isencao: solicitarIsencao,
+              hipotese_isencao: solicitarIsencao ? hipoteseIsencao : "",
+              solicitar_atendimento_especial: solicitarAtendimento,
+              tipo_atendimento_especial: solicitarAtendimento ? tipoAtendimento : "",
+              descricao_atendimento_especial: solicitarAtendimento ? descricaoAtendimento : "",
+              declaracao_veracidade: aceiteEdital,
+            }),
+          });
 
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Não foi possível registrar sua inscrição.");
-        return;
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Não foi possível registrar sua inscrição.");
+            setEtapaDetalhe("");
+            return { ok: false };
+          }
+
+          if (arquivoTitulos && data?.id) {
+            setEtapaDetalhe(
+              "Etapa 2 de 2 — Enviando seu PDF de títulos ao cofre seguro..."
+            );
+            const upForm = new FormData();
+            upForm.append("categoria", "TITULOS");
+            upForm.append("arquivo", arquivoTitulos);
+            await fetch(`/api/candidato/documentos/${encodeURIComponent(data.id)}`, {
+              method: "POST",
+              body: upForm,
+            });
+          }
+
+          setEtapaDetalhe("Inscrição confirmada! Abrindo seu comprovante no painel...");
+          return {
+            ok: true,
+            redirectTo: `/candidato?novo_protocolo=${encodeURIComponent(data.protocolo)}`,
+          };
+        } catch {
+          setErro("Erro de conexão ao enviar formulário de inscrição.");
+          setEtapaDetalhe("");
+          return { ok: false };
+        }
       }
-
-      if (arquivoTitulos && data?.id) {
-        const upForm = new FormData();
-        upForm.append("categoria", "TITULOS");
-        upForm.append("arquivo", arquivoTitulos);
-        await fetch(`/api/candidato/documentos/${encodeURIComponent(data.id)}`, {
-          method: "POST",
-          body: upForm,
-        });
-      }
-
-      router.push(`/candidato?novo_protocolo=${encodeURIComponent(data.protocolo)}`);
-      router.refresh();
-    } catch {
-      setErro("Erro de conexão ao enviar formulário de inscrição.");
-    } finally {
-      setEnviando(false);
-    }
+    );
   }
 
   return (
@@ -330,10 +351,23 @@ export default function FormularioInscricaoClient({
         </label>
       </div>
 
+      <ProcessingNoticeBar state={opState} />
+      {isBusy && etapaDetalhe ? (
+        <p className="form-hint" style={{ marginTop: "-0.5rem", marginBottom: "1rem", fontWeight: 700, color: "#075985" }}>
+          {etapaDetalhe}
+        </p>
+      ) : null}
+
       <div className="edital-actions">
-        <button type="submit" className="btn-solid-brand" disabled={enviando}>
-          {enviando ? "Gerando Protocolo Oficial..." : "Confirmar e Gerar Protocolo de Inscrição"}
-        </button>
+        <AsyncActionButton
+          type="submit"
+          className="btn-solid-brand"
+          loading={isActionBusy("confirmar-inscricao")}
+          anyBusy={isBusy}
+          loadingLabel={etapaDetalhe || "Gerando protocolo oficial..."}
+        >
+          Confirmar e Gerar Protocolo de Inscrição
+        </AsyncActionButton>
         <Link href="/candidato" className="btn-outline-brand">
           Cancelar e Voltar ao Painel
         </Link>

@@ -1,17 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CandidatoAuthTabsProps {
   inscreverSlug?: string;
 }
 
 export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsProps) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const [aba, setAba] = useState<"login" | "cadastro">(inscreverSlug ? "cadastro" : "login");
-  const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
 
   // Login state
@@ -91,31 +92,36 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
       return;
     }
 
-    setCarregando(true);
-    try {
-      const resp = await fetch("/api/candidato/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          identificador,
-          senha: senhaLogin,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha na autenticação. Verifique seu CPF/e-mail e senha.");
-        return;
-      }
-      if (inscreverSlug) {
-        router.push(`/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`);
-      } else {
-        router.refresh();
-      }
-    } catch {
-      setErro("Não foi possível conectar ao servidor. Tente novamente.");
-    } finally {
-      setCarregando(false);
-    }
+    const destino = inscreverSlug
+      ? `/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`
+      : undefined;
+
+    await runAction(
+      "candidato-login",
+      "Autenticando seu acesso e carregando a Área do Candidato",
+      async () => {
+        try {
+          const resp = await fetch("/api/candidato/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              identificador,
+              senha: senhaLogin,
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha na autenticação. Verifique seu CPF/e-mail e senha.");
+            return false;
+          }
+          return true;
+        } catch {
+          setErro("Não foi possível conectar ao servidor. Tente novamente.");
+          return false;
+        }
+      },
+      destino ? { redirectTo: destino } : { refreshOnSuccess: true }
+    );
   }
 
   async function handleCadastro(e: FormEvent) {
@@ -142,35 +148,40 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
       return;
     }
 
-    setCarregando(true);
-    try {
-      const resp = await fetch("/api/candidato/cadastro", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nome_completo: nomeCivilPadronizado,
-          nome_social: nomeSocialPadronizado,
-          cpf,
-          email,
-          data_nascimento: dataNascimento,
-          senha: senhaCadastro,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Não foi possível concluir seu cadastro.");
-        return;
-      }
-      if (inscreverSlug) {
-        router.push(`/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`);
-      } else {
-        router.refresh();
-      }
-    } catch {
-      setErro("Não foi possível conectar ao servidor. Tente novamente.");
-    } finally {
-      setCarregando(false);
-    }
+    const destino = inscreverSlug
+      ? `/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`
+      : undefined;
+
+    await runAction(
+      "candidato-cadastro",
+      "Criando seu cadastro seguro e abrindo a Área do Candidato",
+      async () => {
+        try {
+          const resp = await fetch("/api/candidato/cadastro", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              nome_completo: nomeCivilPadronizado,
+              nome_social: nomeSocialPadronizado,
+              cpf,
+              email,
+              data_nascimento: dataNascimento,
+              senha: senhaCadastro,
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Não foi possível concluir seu cadastro.");
+            return false;
+          }
+          return true;
+        } catch {
+          setErro("Não foi possível conectar ao servidor. Tente novamente.");
+          return false;
+        }
+      },
+      destino ? { redirectTo: destino } : { refreshOnSuccess: true }
+    );
   }
 
   return (
@@ -205,6 +216,8 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
           Criar meu Cadastro de Candidato
         </button>
       </div>
+
+      <ProcessingNoticeBar state={opState} />
 
       {erro ? (
         <div className="alert-error" role="alert">
@@ -268,9 +281,15 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
           </div>
 
           <div className="form-actions-bar">
-            <button type="submit" className="btn-solid-brand" disabled={carregando}>
-              {carregando ? "Autenticando..." : "Entrar na Área do Candidato"}
-            </button>
+            <AsyncActionButton
+              type="submit"
+              className="btn-solid-brand"
+              loading={isActionBusy("candidato-login")}
+              anyBusy={isBusy}
+              loadingLabel="Autenticando e abrindo seu painel..."
+            >
+              Entrar na Área do Candidato
+            </AsyncActionButton>
           </div>
         </form>
       ) : (
@@ -432,9 +451,15 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
           </div>
 
           <div className="form-actions-bar">
-            <button type="submit" className="btn-solid-brand" disabled={carregando}>
-              {carregando ? "Criando seu cadastro..." : "Concluir Cadastro e Acessar Painel"}
-            </button>
+            <AsyncActionButton
+              type="submit"
+              className="btn-solid-brand"
+              loading={isActionBusy("candidato-cadastro")}
+              anyBusy={isBusy}
+              loadingLabel="Criando cadastro e abrindo painel..."
+            >
+              Concluir Cadastro e Acessar Painel
+            </AsyncActionButton>
           </div>
         </form>
       )}

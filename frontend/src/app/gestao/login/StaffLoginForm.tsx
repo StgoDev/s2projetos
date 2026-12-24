@@ -1,42 +1,47 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface StaffLoginFormProps {
   isDev: boolean;
 }
 
 export default function StaffLoginForm({ isDev }: StaffLoginFormProps) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const [identificador, setIdentificador] = useState("");
   const [senha, setSenha] = useState("");
-  const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setErro("");
-    setCarregando(true);
-    try {
-      const resp = await fetch("/api/gestao/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identificador, senha }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha na autenticação administrativa.");
-        return;
-      }
-      router.push("/gestao");
-      router.refresh();
-    } catch {
-      setErro("Erro de comunicação com o servidor de autenticação.");
-    } finally {
-      setCarregando(false);
-    }
+    await runAction(
+      "staff-login",
+      "Validando credenciais e abrindo painel de Gestão Interna",
+      async () => {
+        try {
+          const resp = await fetch("/api/gestao/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identificador, senha }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha na autenticação administrativa.");
+            return false;
+          }
+          return true;
+        } catch {
+          setErro("Erro de comunicação com o servidor de autenticação.");
+          return false;
+        }
+      },
+      { redirectTo: "/gestao" }
+    );
   }
 
   return (
@@ -48,6 +53,8 @@ export default function StaffLoginForm({ isDev }: StaffLoginFormProps) {
         Sessão administrativa protegida por cookie <code>HttpOnly (SameSite=Strict)</code>,
         segregação estrita de funções (SoD) e trilha de auditoria imutável.
       </p>
+
+      <ProcessingNoticeBar state={opState} />
 
       {erro ? (
         <div className="alert-error" role="alert">
@@ -91,9 +98,15 @@ export default function StaffLoginForm({ isDev }: StaffLoginFormProps) {
         </div>
 
         <div className="form-actions-bar">
-          <button type="submit" className="btn-solid-brand" disabled={carregando}>
-            {carregando ? "Validando RBAC..." : "Entrar na Gestão Interna"}
-          </button>
+          <AsyncActionButton
+            type="submit"
+            className="btn-solid-brand"
+            loading={isActionBusy("staff-login")}
+            anyBusy={isBusy}
+            loadingLabel="Validando acesso e carregando painel..."
+          >
+            Entrar na Gestão Interna
+          </AsyncActionButton>
         </div>
       </form>
 

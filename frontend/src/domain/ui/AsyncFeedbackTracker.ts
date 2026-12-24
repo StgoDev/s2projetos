@@ -1,0 +1,144 @@
+/**
+ * Domínio Orientado a Objetos para Controle de Feedback em Tempo Real (SOLID / Regra 05 & Regra 06).
+ *
+ * `AsyncOperationState` (Value Object imutável):
+ * - Rastreia qual ação específica (`actionKey`) está em execução;
+ * - Diferencia a fase de processamento na API Python (`EXECUTING`) da fase de atualização RSC (`REFRESHING_VIEW`);
+ * - Sinaliza operações que ultrapassam 2.5s (`isLongRunning`) para tranquilizar o usuário.
+ */
+
+export type AsyncOperationPhase = "IDLE" | "EXECUTING" | "REFRESHING_VIEW";
+
+export const LONG_RUNNING_THRESHOLD_MS = 2500;
+
+export class AsyncOperationState {
+  public readonly phase: AsyncOperationPhase;
+  public readonly actionKey: string;
+  public readonly label: string;
+  public readonly isLongRunning: boolean;
+
+  private constructor(params: {
+    phase: AsyncOperationPhase;
+    actionKey?: string;
+    label?: string;
+    isLongRunning?: boolean;
+  }) {
+    this.phase = params.phase;
+    this.actionKey = params.actionKey ?? "";
+    this.label = params.label ?? "";
+    this.isLongRunning = Boolean(params.isLongRunning);
+  }
+
+  public static idle(): AsyncOperationState {
+    return new AsyncOperationState({ phase: "IDLE" });
+  }
+
+  public static executing(actionKey: string, label: string): AsyncOperationState {
+    return new AsyncOperationState({
+      phase: "EXECUTING",
+      actionKey,
+      label,
+      isLongRunning: false,
+    });
+  }
+
+  public static refreshingView(actionKey: string, label: string, isLongRunning = false): AsyncOperationState {
+    return new AsyncOperationState({
+      phase: "REFRESHING_VIEW",
+      actionKey,
+      label,
+      isLongRunning,
+    });
+  }
+
+  public withLongRunningFlag(): AsyncOperationState {
+    if (this.phase === "IDLE" || this.isLongRunning) {
+      return this;
+    }
+    return new AsyncOperationState({
+      phase: this.phase,
+      actionKey: this.actionKey,
+      label: this.label,
+      isLongRunning: true,
+    });
+  }
+
+  public get isBusy(): boolean {
+    return this.phase !== "IDLE";
+  }
+
+  public isKeyBusy(key: string): boolean {
+    return this.phase !== "IDLE" && this.actionKey === key;
+  }
+
+  public get bannerNotice(): string {
+    if (this.phase === "IDLE") return "";
+    if (this.isLongRunning) {
+      return `${this.label} — Processando com segurança no servidor, aguarde a conclusão...`;
+    }
+    if (this.phase === "REFRESHING_VIEW") {
+      return `${this.label} — Atualizando informações na tela...`;
+    }
+    return this.label;
+  }
+}
+
+export class InternalLinkClassifier {
+  /**
+   * Determina de forma pura e testável se um clique em `<a>` dispara navegação interna de rota Next.js
+   * que deve acionar imediatamente a barra global de progresso.
+   */
+  public static shouldTriggerRouteFeedback(params: {
+    href: string | null;
+    target: string | null;
+    hasDownloadAttr: boolean;
+    defaultPrevented: boolean;
+    button: number;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    currentPathname: string;
+    currentSearch: string;
+    currentOrigin: string;
+  }): boolean {
+    if (params.defaultPrevented || params.button !== 0) return false;
+    if (params.metaKey || params.ctrlKey || params.shiftKey || params.altKey) return false;
+    if (params.hasDownloadAttr) return false;
+    if (params.target && params.target !== "_self") return false;
+
+    const rawHref = (params.href || "").trim();
+    if (
+      !rawHref ||
+      rawHref.startsWith("#") ||
+      rawHref.startsWith("mailto:") ||
+      rawHref.startsWith("tel:") ||
+      rawHref.startsWith("javascript:")
+    ) {
+      return false;
+    }
+
+    let url: URL;
+    try {
+      url = new URL(rawHref, params.currentOrigin);
+    } catch {
+      return false;
+    }
+
+    if (url.origin !== params.currentOrigin) {
+      return false;
+    }
+
+    // Downloads/streams diretos da BFF (/api/...) não são transições de página React
+    if (url.pathname.startsWith("/api/")) {
+      return false;
+    }
+
+    // Mesmo pathname e mesma query (ex.: salto de âncora /#sobre na própria página) não espera RSC
+    if (url.pathname === params.currentPathname && url.search === params.currentSearch) {
+      return false;
+    }
+
+    return true;
+  }
+}

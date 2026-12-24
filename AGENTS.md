@@ -16,6 +16,7 @@ Este repositório contém a plataforma **s2projetos.com.br** (Sistema de Gestão
 6. **Cobertura Obrigatória de Testes Críticos:** Nenhuma PR/alteração em motor de classificação, cotas, desempate (incluindo prioridade legal de idade >= 60 anos — Estatuto da Pessoa Idosa) ou janelas temporais (`America/Sao_Paulo`) é aceita sem testes automatizados determinísticos.
 7. **OOP, Princípios SOLID e Clean Code:** Todo código deve priorizar Orientação a Objetos, os 5 princípios SOLID (`SRP`, `OCP`, `LSP`, `ISP`, `DIP`) e práticas de Código Limpo (coesão alta, contratos enxutos, encapsulamento de regras em classes/serviços de domínio e eliminação de duplicação).
 8. **Confirmação Explícita em Toda Ação de Deletar/Remover/Arquivar:** Toda ação de exclusão, remoção ou arquivamento na interface deve sempre perguntar ao usuário se realmente deseja confirmar a operação e exibir claramente os detalhes exatos do item que será apagado/arquivado antes de efetivar a ação.
+9. **Feedback Contínuo em Tempo Real (Zero Delay Silencioso):** Toda transição de rota Next.js e toda ação enviada ao backend deve informar imediatamente o usuário (`NavigationFeedbackBar`, `loading.tsx` com `PageLoadingState` e `useAsyncAction`/`AsyncActionButton` mantendo spinner + verbo no gerúndio via `useTransition` até a atualização real da tela, conforme Regra 06).
 
 ## Mapa de Customizações Antigravity (`.agents/`)
 - **Rules detalhadas:** `.agents/rules/`

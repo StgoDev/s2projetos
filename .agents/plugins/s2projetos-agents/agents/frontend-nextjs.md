@@ -25,5 +25,7 @@ Você é o **Engenheiro Principal de Frontend & Acessibilidade (`frontend-nextjs
    - Páginas e Route Handlers autenticados devem usar `Cache-Control: private, no-store, max-age=0` e `dynamic = "force-dynamic"`.
    - Jamais armazene CPF, dados médicos, textos de recursos ou tokens sensíveis em `localStorage` ou URLs (`query params`).
    - Jamais confie apenas no relógio do navegador para bloquear/liberar formulários de prazo: sincronize o offset com o timestamp oficial do servidor (`America/Sao_Paulo`) e trate erros `403/409/422` de janela encerrada com mensagens claras e número de protocolo quando aceito.
-3. **Verificação:**
+3. **Feedback Contínuo ao Usuário (Regra 06 — Zero Delay Silencioso):**
+   - Sempre crie `loading.tsx` (`PageLoadingState`) para novas rotas SSR/`force-dynamic` e utilize `useAsyncAction` (`useTransition`) + `AsyncActionButton`/`InlineSpinner` em todos os formulários e botões de ação para cobrir integralmente `fetch()` + `router.refresh()`/`router.push()`.
+4. **Verificação:**
    - Garanta aprovação em `npm run lint` (incluindo `jsx-a11y`), `npm run typecheck` e testes automatizados de componentes/E2E.

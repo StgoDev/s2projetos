@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import NavigationFeedbackBar from "@/components/NavigationFeedbackBar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR">
       <body>
+        <NavigationFeedbackBar />
         {/* Atalhos obrigatórios e-MAG 3.1 / WCAG 2.4.1 (Bypass Blocks) */}
         <a href="#conteudo-principal" className="skip-link">
           Ir para o conteúdo principal

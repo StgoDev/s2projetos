@@ -1,8 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CargoRef {
   id: string;
@@ -47,7 +49,7 @@ export default function GestaoRecursosSnapshotsClient({
   snapshots,
   roles,
 }: Props) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const ehHomologador = roles.includes("HOMOLOGADOR");
   const podeRelatar = ehHomologador || roles.includes("AVALIADOR");
 
@@ -57,108 +59,130 @@ export default function GestaoRecursosSnapshotsClient({
   const [pareceres, setPareceres] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
-  const [ocupado, setOcupado] = useState(false);
 
   async function julgar(recursoId: string, decisao: string) {
     setErro("");
     setMsg("");
-    setOcupado(true);
     const parecer =
       pareceres[recursoId]?.trim() ||
       "Análise técnica colegiada concluída conforme bibliografia oficial do edital.";
-    try {
-      const resp = await fetch(`/api/gestao/proxy/recursos/${recursoId}/julgar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decisao, parecer_tecnico: parecer }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao julgar recurso.");
-        return;
-      }
-      setMsg(`Recurso julgado com decisão: ${data.status}.`);
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      `recurso-${recursoId}-${decisao}`,
+      `Registrando julgamento (${decisao}) do recurso`,
+      async () => {
+        try {
+          const resp = await fetch(`/api/gestao/proxy/recursos/${recursoId}/julgar`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decisao, parecer_tecnico: parecer }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao julgar recurso.");
+            return false;
+          }
+          setMsg(`Recurso julgado com decisão: ${data.status}.`);
+          return true;
+        } catch {
+          setErro("Erro de conexão ao julgar recurso.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   async function publicarGabaritoPadrao() {
     if (!cargoId) return;
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch("/api/gestao/proxy/avaliacao/gabaritos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cargo_id: cargoId,
-          elaborado_por_id: "staff:gestor.edital",
-          itens: {
-            "1": {
-              alternativa: "A",
-              disciplina: "ESPECIFICA",
-              pontos: "4.0000",
-              anulada: false,
-            },
-            "2": {
-              alternativa: "B",
-              disciplina: "PORTUGUES",
-              pontos: "4.0000",
-              anulada: false,
-            },
-            "3": {
-              alternativa: "C",
-              disciplina: "GERAIS",
-              pontos: "2.0000",
-              anulada: anularQ3,
-            },
-          },
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao homologar gabarito oficial.");
-        return;
-      }
-      setMsg(`Gabarito Oficial v${data.versao} publicado e auditado.`);
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      "publicar-gabarito",
+      "Homologando nova versão do gabarito oficial",
+      async () => {
+        try {
+          const resp = await fetch("/api/gestao/proxy/avaliacao/gabaritos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              cargo_id: cargoId,
+              elaborado_por_id: "staff:gestor.edital",
+              itens: {
+                "1": {
+                  alternativa: "A",
+                  disciplina: "ESPECIFICA",
+                  pontos: "4.0000",
+                  anulada: false,
+                },
+                "2": {
+                  alternativa: "B",
+                  disciplina: "PORTUGUES",
+                  pontos: "4.0000",
+                  anulada: false,
+                },
+                "3": {
+                  alternativa: "C",
+                  disciplina: "GERAIS",
+                  pontos: "2.0000",
+                  anulada: anularQ3,
+                },
+              },
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao homologar gabarito oficial.");
+            return false;
+          }
+          setMsg(`Gabarito Oficial v${data.versao} publicado e auditado.`);
+          return true;
+        } catch {
+          setErro("Erro de conexão ao publicar gabarito.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   async function gerarSnapshot() {
     if (!cargoId) return;
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch("/api/gestao/proxy/avaliacao/snapshots/gerar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cargo_id: cargoId,
-          tipo_snapshot: tipoSnapshot,
-          data_corte_idade: "2026-12-31",
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao gerar snapshot de classificação.");
-        return;
-      }
-      setMsg(`Snapshot imutável gerado (${data.tipo}) — SHA-256: ${data.snapshot_sha256}`);
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      "gerar-snapshot",
+      "Calculando classificação determinística, cotas, desempate e assinatura SHA-256",
+      async () => {
+        try {
+          const resp = await fetch("/api/gestao/proxy/avaliacao/snapshots/gerar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              cargo_id: cargoId,
+              tipo_snapshot: tipoSnapshot,
+              data_corte_idade: "2026-12-31",
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao gerar snapshot de classificação.");
+            return false;
+          }
+          setMsg(`Snapshot imutável gerado (${data.tipo}) — SHA-256: ${data.snapshot_sha256}`);
+          return true;
+        } catch {
+          setErro("Erro de conexão ao gerar snapshot.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   return (
     <div>
+      <ProcessingNoticeBar state={opState} />
+
       {erro ? (
         <div className="alert-error" role="alert">
           {erro}
@@ -228,22 +252,26 @@ export default function GestaoRecursosSnapshotsClient({
 
         {ehHomologador ? (
           <div className="form-actions-bar">
-            <button
+            <AsyncActionButton
               type="button"
-              disabled={ocupado}
+              anyBusy={isBusy}
+              loading={isActionBusy("publicar-gabarito")}
+              loadingLabel="Homologando gabarito..."
               onClick={publicarGabaritoPadrao}
               className="btn-outline-brand"
             >
               Homologar Nova Versão de Gabarito
-            </button>
-            <button
+            </AsyncActionButton>
+            <AsyncActionButton
               type="button"
-              disabled={ocupado}
+              anyBusy={isBusy}
+              loading={isActionBusy("gerar-snapshot")}
+              loadingLabel="Calculando classificação..."
               onClick={gerarSnapshot}
               className="btn-solid-brand"
             >
               Gerar Snapshot Imutável (SHA-256)
-            </button>
+            </AsyncActionButton>
           </div>
         ) : (
           <p className="form-hint">
@@ -338,22 +366,26 @@ export default function GestaoRecursosSnapshotsClient({
                     }
                   />
                   <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-                    <button
+                    <AsyncActionButton
                       type="button"
-                      disabled={ocupado}
+                      anyBusy={isBusy}
+                      loading={isActionBusy(`recurso-${r.id}-DEFERIDO`)}
+                      loadingLabel="Deferindo..."
                       onClick={() => julgar(r.id, "DEFERIDO")}
                       className="btn-solid-brand"
                     >
                       Deferir
-                    </button>
-                    <button
+                    </AsyncActionButton>
+                    <AsyncActionButton
                       type="button"
-                      disabled={ocupado}
+                      anyBusy={isBusy}
+                      loading={isActionBusy(`recurso-${r.id}-INDEFERIDO`)}
+                      loadingLabel="Indeferindo..."
                       onClick={() => julgar(r.id, "INDEFERIDO")}
                       className="btn-outline-brand"
                     >
                       Indeferir
-                    </button>
+                    </AsyncActionButton>
                   </div>
                 </div>
               ) : (

@@ -15,3 +15,5 @@ globs: "**/frontend/**/*.ts, **/frontend/**/*.tsx"
 - **Segurança e Isolamento de Cache (Zero Vazamento de PII):**
   - Rotas autenticadas (`/candidato/**`, `/banca/**`, `/auditoria/**`) devem forçar `dynamic = "force-dynamic"` e `Cache-Control: private, no-store, max-age=0`.
   - Nunca armazene tokens sensíveis, CPF, laudos ou respostas de recursos em `localStorage`; prefira cookies `HttpOnly`, `Secure`, `SameSite=Lax/Strict`.
+- **Feedback em Tempo Real e Transições Assíncronas (Regra 06):**
+  - Toda nova árvore de rotas SSR/`force-dynamic` exige `loading.tsx` (`PageLoadingState`), e toda ação cliente que chame `fetch()` seguido de `router.push()` ou `router.refresh()` deve usar `useAsyncAction` (`useTransition`) + `AsyncActionButton`/`InlineSpinner` (`aria-busy="true"`) para nunca destravar o botão antes da re-renderização completa dos Server Components.

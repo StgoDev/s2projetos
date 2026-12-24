@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CertameItem {
   id: string;
@@ -52,7 +54,7 @@ export default function GestaoEditaisClient({
   codigoRecemCriado = "",
   codigoRecemEditado = "",
 }: GestaoEditaisClientProps) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const ehGestor = roles.includes("GESTOR_EDITAL");
   const ehHomologador = roles.includes("HOMOLOGADOR");
 
@@ -65,7 +67,6 @@ export default function GestaoEditaisClient({
         : ""
   );
   const [msgErro, setMsgErro] = useState("");
-  const [ocupado, setOcupado] = useState(false);
 
   const [pdfPreviewSha, setPdfPreviewSha] = useState("");
   const [pdfPreviewLabel, setPdfPreviewLabel] = useState("");
@@ -88,57 +89,78 @@ export default function GestaoEditaisClient({
   async function transicionar(cod: string, novoStatus: string) {
     setMsgErro("");
     setMsgSucesso("");
-    setOcupado(true);
-    try {
-      const resp = await fetch(`/api/gestao/proxy/editais/certames/${cod}/transicionar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          novo_status: novoStatus,
-          motivo: `Ato administrativo via Gestão Interna Next.js por ${actorId}`,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setMsgErro(data?.detail || "Transição bloqueada pelas regras de negócio/SoD.");
-        return;
-      }
-      setMsgSucesso(
-        `Certame ${cod} atualizado para ${data.status} e portal público SSR revalidado.`
-      );
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    const rotulo =
+      novoStatus === "PUBLICADO"
+        ? `Homologando publicação do edital ${cod}`
+        : `Abrindo inscrições do edital ${cod}`;
+
+    await runAction(
+      `transicionar-${cod}-${novoStatus}`,
+      rotulo,
+      async () => {
+        try {
+          const resp = await fetch(`/api/gestao/proxy/editais/certames/${cod}/transicionar`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              novo_status: novoStatus,
+              motivo: `Ato administrativo via Gestão Interna Next.js por ${actorId}`,
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setMsgErro(data?.detail || "Transição bloqueada pelas regras de negócio/SoD.");
+            return false;
+          }
+          setMsgSucesso(
+            `Certame ${cod} atualizado para ${data.status} e portal público revalidado.`
+          );
+          return true;
+        } catch {
+          setMsgErro("Falha de conexão ao executar transição do certame.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   async function anteciparJanelaInscricao(cod: string) {
     setMsgErro("");
     setMsgSucesso("");
-    setOcupado(true);
-    try {
-      const resp = await fetch(
-        `/api/gestao/proxy/editais/certames/${cod}/antecipar-inscricao`,
-        { method: "POST" }
-      );
-      const data = await resp.json();
-      if (!resp.ok) {
-        setMsgErro(data?.detail || "Não foi possível abrir a janela temporal agora.");
-        return;
-      }
-      setMsgSucesso(
-        `Janela de inscrição do certame ${data.codigo} aberta imediatamente com registro histórico auditado.`
-      );
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      `antecipar-${cod}`,
+      `Liberando imediatamente a janela de inscrições de ${cod}`,
+      async () => {
+        try {
+          const resp = await fetch(
+            `/api/gestao/proxy/editais/certames/${cod}/antecipar-inscricao`,
+            { method: "POST" }
+          );
+          const data = await resp.json();
+          if (!resp.ok) {
+            setMsgErro(data?.detail || "Não foi possível abrir a janela temporal agora.");
+            return false;
+          }
+          setMsgSucesso(
+            `Janela de inscrição do certame ${data.codigo} aberta imediatamente com registro histórico auditado.`
+          );
+          return true;
+        } catch {
+          setMsgErro("Falha de conexão ao liberar janela de inscrição.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   const codigoDestaque = codigoRecemCriado || codigoRecemEditado;
 
   return (
     <div>
+      <ProcessingNoticeBar state={opState} />
+
       {msgErro ? (
         <div className="alert-error" role="alert">
           {msgErro}
@@ -389,38 +411,44 @@ export default function GestaoEditaisClient({
                         ) : null}
 
                         {c.status === "RASCUNHO" && ehHomologador ? (
-                          <button
+                          <AsyncActionButton
                             type="button"
-                            disabled={ocupado}
+                            anyBusy={isBusy}
+                            loading={isActionBusy(`transicionar-${c.codigo}-PUBLICADO`)}
+                            loadingLabel="Homologando..."
                             onClick={() => transicionar(c.codigo, "PUBLICADO")}
                             className="btn-solid-brand"
                           >
                             Homologar Publicação
-                          </button>
+                          </AsyncActionButton>
                         ) : null}
 
                         {c.status === "PUBLICADO" && (ehHomologador || ehGestor) ? (
-                          <button
+                          <AsyncActionButton
                             type="button"
-                            disabled={ocupado}
+                            anyBusy={isBusy}
+                            loading={isActionBusy(`transicionar-${c.codigo}-INSCRICOES_ABERTAS`)}
+                            loadingLabel="Abrindo inscrições..."
                             onClick={() => transicionar(c.codigo, "INSCRICOES_ABERTAS")}
                             className="btn-solid-brand"
                           >
                             Abrir Inscrições
-                          </button>
+                          </AsyncActionButton>
                         ) : null}
 
                         {c.status === "INSCRICOES_ABERTAS" &&
                         !c.inscricao_aberta_agora &&
                         (ehHomologador || ehGestor) ? (
-                          <button
+                          <AsyncActionButton
                             type="button"
-                            disabled={ocupado}
+                            anyBusy={isBusy}
+                            loading={isActionBusy(`antecipar-${c.codigo}`)}
+                            loadingLabel="Liberando janela..."
                             onClick={() => anteciparJanelaInscricao(c.codigo)}
                             className="btn-outline-brand"
                           >
                             Liberar Janela Agora
-                          </button>
+                          </AsyncActionButton>
                         ) : null}
 
                         {c.status !== "RASCUNHO" ? (

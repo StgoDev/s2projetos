@@ -7,6 +7,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
+import InlineSpinner from "@/components/InlineSpinner";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import {
   CertameFormPreValidator,
@@ -154,6 +155,7 @@ export default function NovoEditalWizardClient({
   const [msgSucesso, setMsgSucesso] = useState("");
   const [msgErro, setMsgErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [cadastrandoOrgao, setCadastrandoOrgao] = useState(false);
   const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
     CertameSaveProgressState.idle()
   );
@@ -326,6 +328,7 @@ export default function NovoEditalWizardClient({
     setMsgErro("");
     setMsgSucesso("");
     setOcupado(true);
+    setCadastrandoOrgao(true);
     try {
       const resp = await fetch("/api/gestao/proxy/editais/orgaos", {
         method: "POST",
@@ -351,6 +354,7 @@ export default function NovoEditalWizardClient({
       router.refresh();
     } finally {
       setOcupado(false);
+      setCadastrandoOrgao(false);
     }
   }
 
@@ -591,6 +595,7 @@ export default function NovoEditalWizardClient({
       focarBarraDeSalvamento();
     } finally {
       setOcupado(false);
+      setCadastrandoOrgao(false);
     }
   }
 
@@ -921,11 +926,19 @@ export default function NovoEditalWizardClient({
                 <div style={{ marginTop: "0.75rem" }}>
                   <button
                     type="button"
-                    disabled={ocupado || !novoOrgNome || !novoOrgSigla || !novoOrgCnpj}
+                    disabled={ocupado || cadastrandoOrgao || !novoOrgNome || !novoOrgSigla || !novoOrgCnpj}
+                    aria-busy={cadastrandoOrgao}
                     onClick={cadastrarOrgaoInline}
-                    className="btn-solid-brand"
+                    className="btn-solid-brand async-action-btn"
                   >
-                    Cadastrar e Selecionar Órgão
+                    {cadastrandoOrgao ? (
+                      <>
+                        <InlineSpinner size={15} />
+                        <span>Cadastrando e vinculando órgão...</span>
+                      </>
+                    ) : (
+                      "Cadastrar e Selecionar Órgão"
+                    )}
                   </button>
                 </div>
               </div>

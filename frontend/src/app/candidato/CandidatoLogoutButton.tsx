@@ -1,32 +1,33 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 export default function CandidatoLogoutButton() {
-  const router = useRouter();
-  const [saindo, setSaindo] = useState(false);
+  const { isActionBusy, runAction } = useAsyncAction();
 
   async function handleLogout() {
-    setSaindo(true);
-    try {
-      await fetch("/api/candidato/logout", { method: "POST" });
-      router.push("/candidato");
-      router.refresh();
-    } finally {
-      setSaindo(false);
-    }
+    await runAction(
+      "candidato-logout",
+      "Encerrando sua sessão...",
+      async () => {
+        await fetch("/api/candidato/logout", { method: "POST" });
+        return true;
+      },
+      { redirectTo: "/candidato" }
+    );
   }
 
   return (
-    <button
+    <AsyncActionButton
       type="button"
       onClick={handleLogout}
-      disabled={saindo}
+      loading={isActionBusy("candidato-logout")}
+      loadingLabel="Encerrando sessão..."
       className="btn-secondary"
       style={{ cursor: "pointer" }}
     >
-      {saindo ? "Encerrando..." : "Sair da Conta"}
-    </button>
+      Sair da Conta
+    </AsyncActionButton>
   );
 }

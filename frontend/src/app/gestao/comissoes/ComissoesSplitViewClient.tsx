@@ -1,7 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import AsyncActionButton from "@/components/AsyncActionButton";
+import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface DocItem {
   id: string;
@@ -28,7 +30,7 @@ interface Props {
 }
 
 export default function ComissoesSplitViewClient({ fila, roles }: Props) {
-  const router = useRouter();
+  const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const podeJulgar = roles.includes("COMISSAO_COTAS") || roles.includes("PERICIA_PCD");
   const tipoPadrao = roles.includes("PERICIA_PCD") ? "BIOPSICOSSOCIAL_PCD" : "HETEROIDENTIFICACAO";
 
@@ -37,67 +39,80 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
   const [parecerTexto, setParecerTexto] = useState("");
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
-  const [ocupado, setOcupado] = useState(false);
 
   async function abrirDocumentoAuditado(docId: string) {
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch(
-        `/api/gestao/proxy/avaliacao/comissoes/documentos/${docId}/url-temporaria`,
-        { method: "POST" }
-      );
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Acesso ao documento sensível bloqueado.");
-        return;
+    await runAction(`doc-url-${docId}`, "Gerando link privado temporário e gravando auditoria", async () => {
+      try {
+        const resp = await fetch(
+          `/api/gestao/proxy/avaliacao/comissoes/documentos/${docId}/url-temporaria`,
+          { method: "POST" }
+        );
+        const data = await resp.json();
+        if (!resp.ok) {
+          setErro(data?.detail || "Acesso ao documento sensível bloqueado.");
+          return false;
+        }
+        setUrlTemporaria(data.url_temporaria);
+        setMsg(
+          `Evento DOCUMENT_ACCESSED gravado na trilha de auditoria. URL temporária válida por ${data.ttl_segundos}s.`
+        );
+        return true;
+      } catch {
+        setErro("Erro de conexão ao gerar acesso temporário.");
+        return false;
       }
-      setUrlTemporaria(data.url_temporaria);
-      setMsg(
-        `Evento DOCUMENT_ACCESSED gravado na trilha de auditoria. URL temporária válida por ${data.ttl_segundos}s.`
-      );
-    } finally {
-      setOcupado(false);
-    }
+    });
   }
 
   async function registrarParecer(deferido: boolean) {
     if (!selecionado) return;
     setErro("");
     setMsg("");
-    setOcupado(true);
-    try {
-      const resp = await fetch("/api/gestao/proxy/avaliacao/comissoes/parecer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          inscricao_id: selecionado.inscricao_id,
-          tipo_comissao: tipoPadrao,
-          deferido,
-          parecer_fundamentado:
-            parecerTexto.trim() ||
-            (deferido
-              ? "Enquadramento confirmado pela comissão conforme critérios legais do edital."
-              : "Não atendidos os requisitos fenotípicos/biopsicossociais previstos no edital."),
-          eliminado_por_fraude: false,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setErro(data?.detail || "Falha ao registrar parecer da comissão.");
-        return;
-      }
-      setMsg(`Parecer ${data.status} registrado com sucesso.`);
-      setParecerTexto("");
-      router.refresh();
-    } finally {
-      setOcupado(false);
-    }
+    await runAction(
+      deferido ? "parecer-deferir" : "parecer-indeferir",
+      deferido
+        ? "Registrando deferimento fundamentado da comissão"
+        : "Registrando indeferimento fundamentado da comissão",
+      async () => {
+        try {
+          const resp = await fetch("/api/gestao/proxy/avaliacao/comissoes/parecer", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              inscricao_id: selecionado.inscricao_id,
+              tipo_comissao: tipoPadrao,
+              deferido,
+              parecer_fundamentado:
+                parecerTexto.trim() ||
+                (deferido
+                  ? "Enquadramento confirmado pela comissão conforme critérios legais do edital."
+                  : "Não atendidos os requisitos fenotípicos/biopsicossociais previstos no edital."),
+              eliminado_por_fraude: false,
+            }),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Falha ao registrar parecer da comissão.");
+            return false;
+          }
+          setMsg(`Parecer ${data.status} registrado com sucesso.`);
+          setParecerTexto("");
+          return true;
+        } catch {
+          setErro("Erro de conexão ao registrar parecer.");
+          return false;
+        }
+      },
+      { refreshOnSuccess: true }
+    );
   }
 
   return (
     <div>
+      <ProcessingNoticeBar state={opState} />
+
       {erro ? (
         <div className="alert-error" role="alert">
           {erro}
@@ -168,15 +183,17 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
                       <strong>{doc.categoria}</strong> ({doc.tamanho_bytes} bytes)
                     </div>
                     <code className="hash-box">SHA-256: {doc.arquivo_sha256}</code>
-                    <button
+                    <AsyncActionButton
                       type="button"
-                      disabled={ocupado}
+                      anyBusy={isBusy}
+                      loading={isActionBusy(`doc-url-${doc.id}`)}
+                      loadingLabel="Gerando link seguro..."
                       onClick={() => abrirDocumentoAuditado(doc.id)}
                       className="btn-outline-brand"
                       style={{ marginTop: "0.45rem" }}
                     >
                       Gerar URL Temporária Auditada (120s)
-                    </button>
+                    </AsyncActionButton>
                   </div>
                 ))
               )}
@@ -229,22 +246,26 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
 
               {podeJulgar ? (
                 <div className="edital-actions">
-                  <button
+                  <AsyncActionButton
                     type="button"
-                    disabled={ocupado}
+                    anyBusy={isBusy}
+                    loading={isActionBusy("parecer-deferir")}
+                    loadingLabel="Deferindo enquadramento..."
                     onClick={() => registrarParecer(true)}
                     className="btn-solid-brand"
                   >
                     Deferir Enquadramento na Cota
-                  </button>
-                  <button
+                  </AsyncActionButton>
+                  <AsyncActionButton
                     type="button"
-                    disabled={ocupado}
+                    anyBusy={isBusy}
+                    loading={isActionBusy("parecer-indeferir")}
+                    loadingLabel="Registrando indeferimento..."
                     onClick={() => registrarParecer(false)}
                     className="btn-outline-brand"
                   >
                     Indeferir (Manter na Ampla Concorrência)
-                  </button>
+                  </AsyncActionButton>
                 </div>
               ) : (
                 <p className="form-hint">Modo auditoria (somente leitura).</p>
