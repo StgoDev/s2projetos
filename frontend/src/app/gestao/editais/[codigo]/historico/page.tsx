@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import ResponsiveTable from "@/components/ResponsiveTable";
 import { requireStaffSession, staffBackendGet } from "@/lib/gestao-auth";
 
 export const dynamic = "force-dynamic";
@@ -236,7 +237,10 @@ export default async function HistoricoEdicoesCertamePage({
             ) : null}
 
             {rev.diff_campos.length > 0 ? (
-              <table className="data-table">
+              <ResponsiveTable
+                ariaLabel={`Comparativo de alterações da revisão ${rev.numero_revisao}`}
+              >
+              <table className="data-table data-table-stacked">
                 <caption>
                   Comparativo exato das {rev.diff_campos.length} alteração(ões) da Revisão #
                   {rev.numero_revisao}
@@ -257,13 +261,14 @@ export default async function HistoricoEdicoesCertamePage({
                 <tbody>
                   {rev.diff_campos.map((d, idx) => (
                     <tr key={`${rev.numero_revisao}-${idx}`}>
-                      <td>
+                      <td data-label="Campo / Item Alterado">
                         <strong>{d.rotulo}</strong>
                         <div className="form-hint">
                           <code>{d.escopo}</code>
                         </div>
                       </td>
                       <td
+                        data-label="Como Era Antes"
                         style={{
                           background: "#fef2f2",
                           color: "#991b1b",
@@ -273,6 +278,7 @@ export default async function HistoricoEdicoesCertamePage({
                         {d.antes}
                       </td>
                       <td
+                        data-label="Como Ficou Depois"
                         style={{
                           background: "#f0fdf4",
                           color: "#166534",
@@ -286,6 +292,7 @@ export default async function HistoricoEdicoesCertamePage({
                   ))}
                 </tbody>
               </table>
+              </ResponsiveTable>
             ) : null}
 
             {rev.audit_entry_hash ? (

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ResponsiveTable from "@/components/ResponsiveTable";
 
 interface CargoRef {
   id: string;
@@ -171,7 +172,8 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
             <code>GESTOR_EDITAL</code>.
           </p>
         ) : (
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Grade desidentificada de lançamento de notas">
+          <table className="data-table data-table-stacked">
             <caption>Lote estritamente identificado por codigo_anonimo</caption>
             <thead>
               <tr>
@@ -185,12 +187,14 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
             <tbody>
               {itens.map((item) => (
                 <tr key={item.codigo_anonimo}>
-                  <td>{item.cargo_codigo}</td>
-                  <td>
+                  <td data-label="Cargo">{item.cargo_codigo}</td>
+                  <td data-label="Token Desidentificado">
                     <code>{item.codigo_anonimo}</code>
                   </td>
-                  <td>{item.aberto ? "Envelope Aberto" : "Fechado (Cego)"}</td>
-                  <td>
+                  <td data-label="Custódia">
+                    {item.aberto ? "Envelope Aberto" : "Fechado (Cego)"}
+                  </td>
+                  <td data-label="Nota Discursiva (Decimal)">
                     {ehAvaliador && !item.aberto ? (
                       <input
                         type="text"
@@ -209,7 +213,7 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
                       <strong>{item.nota_discursiva}</strong>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Ação">
                     {ehAvaliador && !item.aberto ? (
                       <button
                         type="button"
@@ -227,6 +231,7 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
               ))}
             </tbody>
           </table>
+          </ResponsiveTable>
         )}
       </div>
     </div>

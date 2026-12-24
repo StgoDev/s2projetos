@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ResponsiveTable from "@/components/ResponsiveTable";
 
 interface CertameItem {
   id: string;
@@ -281,7 +282,8 @@ export default function GestaoEditaisClient({
             ) : null}
           </div>
         ) : (
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Tabela de editais administrados pelo sistema">
+          <table className="data-table data-table-stacked">
             <caption>Lista oficial de editais, status normativo e histórico auditável</caption>
             <thead>
               <tr>
@@ -308,7 +310,7 @@ export default function GestaoEditaisClient({
                         : undefined
                     }
                   >
-                    <td>
+                    <td data-label="Código / Edital">
                       <strong>{c.codigo}</strong>{" "}
                       <span className="form-hint">
                         (Edital nº {c.numero_edital} • v{c.versao_vigente})
@@ -330,18 +332,18 @@ export default function GestaoEditaisClient({
                         ) : null}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Órgão Contratante">
                       <strong>{c.orgao_sigla}</strong>
                       <div className="form-hint">{c.orgao_nome}</div>
                     </td>
-                    <td>
+                    <td data-label="Cargos & Regras">
                       <strong>{c.cargos.length} cargo(s)</strong> ({somaVagas} vagas + CR)
                       <div className="form-hint">
                         Pagamento: <code>{c.metodos_pagamento_aceitos.join(", ")}</code>
                         {c.exige_titulos_na_inscricao ? " • Títulos na inscrição" : ""}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Status & Janela">
                       <span className={c.status === "RASCUNHO" ? "badge-warn" : "badge-status"}>
                         {c.status}
                       </span>
@@ -351,7 +353,7 @@ export default function GestaoEditaisClient({
                           : "Janela agendada / encerrada"}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Ações & Auditoria">
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
                         {ehGestor && editavel ? (
                           <Link
@@ -437,6 +439,7 @@ export default function GestaoEditaisClient({
               })}
             </tbody>
           </table>
+          </ResponsiveTable>
         )}
       </div>
     </div>

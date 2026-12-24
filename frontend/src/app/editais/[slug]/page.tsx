@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import ResponsiveTable from "@/components/ResponsiveTable";
 
 interface PublicCargo {
   codigo: string;
@@ -49,6 +50,15 @@ interface PublicCertameDetail {
   cronograma: PublicEtapa[];
   retificacoes: PublicRetificacao[];
 }
+
+const STATUS_PUBLICO_LABELS: Record<string, string> = {
+  PUBLICADO: "Edital Publicado",
+  INSCRICOES_ABERTAS: "Inscrições Abertas",
+  EM_AVALIACAO: "Em Fase de Avaliação",
+  HOMOLOGADO: "Resultado Homologado",
+  EM_CONVOCACAO: "Em Convocação",
+  ENCERRADO: "Certame Encerrado",
+};
 
 function formatBrDateTime(iso: string): string {
   try {
@@ -142,9 +152,15 @@ export default async function EditalDetailPage({
 
       <header className="card">
         <p>
-          <span className="badge-status">{edital.status}</span>{" "}
+          <span className="badge-status">
+            {STATUS_PUBLICO_LABELS[edital.status] || edital.status}
+          </span>{" "}
           <strong>{edital.orgao_sigla}</strong> — {labelModalidade} • Edital nº{" "}
-          {edital.numero_edital} (Versão consolidada v{edital.versao_vigente})
+          {edital.numero_edital} (
+          {edital.versao_vigente > 1
+            ? `Edição atualizada — Revisão nº ${edital.versao_vigente}`
+            : "Publicação oficial vigente"}
+          )
         </p>
         <h1 id="titulo-edital-detalhe">{edital.titulo}</h1>
         <p>
@@ -196,67 +212,71 @@ export default async function EditalDetailPage({
 
       <section className="card" aria-labelledby="secao-cargos">
         <h2 id="secao-cargos">Quadro de Cargos, Escolaridade, Vencimento e Vagas</h2>
-        <table className="data-table">
-          <caption>Quadro oficial de cargos ofertados no certame {edital.codigo}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Código</th>
-              <th scope="col">Cargo</th>
-              <th scope="col">Escolaridade Mínima</th>
-              <th scope="col">Jornada</th>
-              <th scope="col">Vencimento (R$)</th>
-              <th scope="col">Vagas</th>
-              <th scope="col">Taxa (R$)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {edital.cargos.map((cargo) => (
-              <tr key={cargo.codigo}>
-                <td>
-                  <strong>{cargo.codigo}</strong>
-                </td>
-                <td>{cargo.nome}</td>
-                <td>{cargo.escolaridade}</td>
-                <td>{cargo.carga_horaria || "20h"}</td>
-                <td>{cargo.remuneracao_inicial}</td>
-                <td>
-                  {cargo.vagas_imediatas}
-                  {cargo.possui_cadastro_reserva ? " + CR" : ""}
-                </td>
-                <td>{cargo.taxa_inscricao}</td>
+        <ResponsiveTable ariaLabel={`Quadro de cargos do certame ${edital.codigo}`}>
+          <table className="data-table data-table-stacked">
+            <caption>Quadro oficial de cargos ofertados no certame {edital.codigo}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Código</th>
+                <th scope="col">Cargo</th>
+                <th scope="col">Escolaridade Mínima</th>
+                <th scope="col">Jornada</th>
+                <th scope="col">Vencimento (R$)</th>
+                <th scope="col">Vagas</th>
+                <th scope="col">Taxa (R$)</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {edital.cargos.map((cargo) => (
+                <tr key={cargo.codigo}>
+                  <td data-label="Código">
+                    <strong>{cargo.codigo}</strong>
+                  </td>
+                  <td data-label="Cargo">{cargo.nome}</td>
+                  <td data-label="Escolaridade Mínima">{cargo.escolaridade}</td>
+                  <td data-label="Jornada">{cargo.carga_horaria || "20h"}</td>
+                  <td data-label="Vencimento (R$)">{cargo.remuneracao_inicial}</td>
+                  <td data-label="Vagas">
+                    {cargo.vagas_imediatas}
+                    {cargo.possui_cadastro_reserva ? " + CR" : ""}
+                  </td>
+                  <td data-label="Taxa (R$)">{cargo.taxa_inscricao}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ResponsiveTable>
       </section>
 
       <section className="card" aria-labelledby="secao-cronograma">
         <h2 id="secao-cronograma">Cronograma Físico Oficial (Horário de Brasília)</h2>
-        <table className="data-table">
-          <caption>Janelas oficiais validadas pelo relógio do servidor</caption>
-          <thead>
-            <tr>
-              <th scope="col">Atividade / Etapa</th>
-              <th scope="col">Início</th>
-              <th scope="col">Encerramento</th>
-              <th scope="col">Situação Atual</th>
-            </tr>
-          </thead>
-          <tbody>
-            {edital.cronograma.map((etapa) => (
-              <tr key={`${etapa.codigo_etapa}-${etapa.inicio_em}`}>
-                <td>{etapa.titulo}</td>
-                <td>{formatBrDateTime(etapa.inicio_em)}</td>
-                <td>{formatBrDateTime(etapa.fim_em)}</td>
-                <td>
-                  <span className={etapa.aberta_agora ? "badge-status" : "form-hint"}>
-                    {etapa.aberta_agora ? "Em andamento / Aberta" : "Programada / Encerrada"}
-                  </span>
-                </td>
+        <ResponsiveTable ariaLabel={`Cronograma oficial do certame ${edital.codigo}`}>
+          <table className="data-table data-table-stacked">
+            <caption>Janelas oficiais validadas pelo relógio do servidor</caption>
+            <thead>
+              <tr>
+                <th scope="col">Atividade / Etapa</th>
+                <th scope="col">Início</th>
+                <th scope="col">Encerramento</th>
+                <th scope="col">Situação Atual</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {edital.cronograma.map((etapa) => (
+                <tr key={`${etapa.codigo_etapa}-${etapa.inicio_em}`}>
+                  <td data-label="Atividade / Etapa">{etapa.titulo}</td>
+                  <td data-label="Início">{formatBrDateTime(etapa.inicio_em)}</td>
+                  <td data-label="Encerramento">{formatBrDateTime(etapa.fim_em)}</td>
+                  <td data-label="Situação Atual">
+                    <span className={etapa.aberta_agora ? "badge-status" : "form-hint"}>
+                      {etapa.aberta_agora ? "Em andamento / Aberta" : "Programada / Encerrada"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ResponsiveTable>
       </section>
 
       <section className="card" aria-labelledby="secao-retificacoes">

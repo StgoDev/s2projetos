@@ -1,8 +1,8 @@
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { fetchStaffSession, hasAnyStaffRole } from "@/lib/gestao-auth";
-import GestaoSidebarNav from "./GestaoSidebarNav";
 import type { SidebarNavGroup } from "./GestaoSidebarNav";
-import StaffLogoutButton from "./StaffLogoutButton";
+import GestaoWorkspaceShell from "./GestaoWorkspaceShell";
 
 interface RawNavItem {
   href: string;
@@ -82,6 +82,9 @@ export default async function GestaoLayout({ children }: { children: ReactNode }
     return <>{children}</>;
   }
 
+  const cookieStore = await cookies();
+  const initialCollapsed = cookieStore.get("s2_gestao_sidebar")?.value === "1";
+
   const { operador } = session;
   const visibleGroups: SidebarNavGroup[] = MENU_GROUPS.map((group) => ({
     groupLabel: group.groupLabel,
@@ -91,28 +94,13 @@ export default async function GestaoLayout({ children }: { children: ReactNode }
   })).filter((group) => group.items.length > 0);
 
   return (
-    <div className="gestao-shell">
-      <aside className="gestao-sidebar" aria-label="Menu lateral de Gestão Interna">
-        <div className="gestao-operator-box">
-          <div style={{ fontSize: "0.78rem", color: "#cbd5e1" }}>Operador Autenticado</div>
-          <strong style={{ display: "block", fontSize: "1rem", margin: "0.15rem 0 0.35rem" }}>
-            {operador.username}
-          </strong>
-          <div>
-            {operador.roles.map((r) => (
-              <span key={r} className="gestao-role-pill">
-                {r}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <GestaoSidebarNav groups={visibleGroups} />
-
-        <StaffLogoutButton />
-      </aside>
-
-      <div>{children}</div>
-    </div>
+    <GestaoWorkspaceShell
+      username={operador.username}
+      roles={operador.roles}
+      groups={visibleGroups}
+      initialCollapsed={initialCollapsed}
+    >
+      {children}
+    </GestaoWorkspaceShell>
   );
 }

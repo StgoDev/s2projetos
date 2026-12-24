@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ResponsiveTable from "@/components/ResponsiveTable";
 
 interface CargoRef {
   id: string;
@@ -257,7 +258,8 @@ export default function GestaoRecursosSnapshotsClient({
         {snapshots.length === 0 ? (
           <p className="form-hint">Nenhum snapshot gerado ainda.</p>
         ) : (
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Snapshots imutáveis de classificação publicados">
+          <table className="data-table data-table-stacked">
             <caption>Snapshots reprodutíveis bit a bit</caption>
             <thead>
               <tr>
@@ -271,8 +273,8 @@ export default function GestaoRecursosSnapshotsClient({
             <tbody>
               {snapshots.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.cargo_codigo}</td>
-                  <td>
+                  <td data-label="Cargo">{s.cargo_codigo}</td>
+                  <td data-label="Tipo">
                     <span
                       className={
                         s.tipo === "HOMOLOGADO_DEFINITIVO" ? "badge-status" : "badge-warn"
@@ -281,17 +283,18 @@ export default function GestaoRecursosSnapshotsClient({
                       {s.tipo}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Edital / Gabarito">
                     Edital v{s.edital_versao} / Gab. v{s.gabarito_versao}
                   </td>
-                  <td>{s.total_classificados}</td>
-                  <td>
+                  <td data-label="Classificados">{s.total_classificados}</td>
+                  <td data-label="Assinatura SHA-256">
                     <code>{s.snapshot_sha256}</code>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </ResponsiveTable>
         )}
       </div>
 

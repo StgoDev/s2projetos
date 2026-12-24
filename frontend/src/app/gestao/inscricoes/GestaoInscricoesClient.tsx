@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ResponsiveTable from "@/components/ResponsiveTable";
 
 interface InscricaoRow {
   id: string;
@@ -115,7 +116,8 @@ export default function GestaoInscricoesClient({
       {/* Conciliação Financeira por Certame */}
       <div className="card">
         <h2 style={{ marginTop: 0 }}>Conciliação Financeira Segregada por Certame (Decimal)</h2>
-        <table className="data-table">
+        <ResponsiveTable ariaLabel="Conciliação financeira por certame">
+        <table className="data-table data-table-stacked">
           <caption>Arrecadação idempotente consolidada e disparo de Cartão CCI</caption>
           <thead>
             <tr>
@@ -129,15 +131,15 @@ export default function GestaoInscricoesClient({
           <tbody>
             {arrecadacao.map((ar) => (
               <tr key={ar.certame_codigo}>
-                <td>
+                <td data-label="Certame">
                   <strong>{ar.certame_codigo}</strong> — {ar.certame_titulo}
                 </td>
-                <td>{ar.total_cobrancas}</td>
-                <td>{ar.cobrancas_pagas}</td>
-                <td>
+                <td data-label="Cobranças Geradas">{ar.total_cobrancas}</td>
+                <td data-label="Pagas">{ar.cobrancas_pagas}</td>
+                <td data-label="Total Arrecadado (R$)">
                   <strong>R$ {ar.total_arrecadado}</strong>
                 </td>
-                <td>
+                <td data-label="Ação Assíncrona (Celery)">
                   {canJudge ? (
                     <button
                       type="button"
@@ -155,6 +157,7 @@ export default function GestaoInscricoesClient({
             ))}
           </tbody>
         </table>
+        </ResponsiveTable>
       </div>
 
       {/* Fila de Julgamento de Isenções */}
@@ -163,7 +166,8 @@ export default function GestaoInscricoesClient({
         {isencoes.length === 0 ? (
           <p className="form-hint">Nenhuma solicitação de isenção registrada no momento.</p>
         ) : (
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Solicitações de isenção de taxa">
+          <table className="data-table data-table-stacked">
             <caption>Pedidos de isenção com CPF mascarado (LGPD)</caption>
             <thead>
               <tr>
@@ -177,15 +181,15 @@ export default function GestaoInscricoesClient({
             <tbody>
               {isencoes.map((iso) => (
                 <tr key={iso.id}>
-                  <td>
+                  <td data-label="Protocolo">
                     <code>{iso.protocolo}</code>
                   </td>
-                  <td>
+                  <td data-label="Candidato (CPF Mascarado)">
                     {iso.candidato_nome} (<code>{iso.cpf_mascarado}</code>)
                   </td>
-                  <td>{iso.hipotese_legal}</td>
-                  <td>{iso.status}</td>
-                  <td>
+                  <td data-label="Hipótese Legal">{iso.hipotese_legal}</td>
+                  <td data-label="Status">{iso.status}</td>
+                  <td data-label="Decisão">
                     {canJudge && iso.status === "PENDENTE" ? (
                       <div style={{ display: "flex", gap: "0.4rem" }}>
                         <button
@@ -213,6 +217,7 @@ export default function GestaoInscricoesClient({
               ))}
             </tbody>
           </table>
+          </ResponsiveTable>
         )}
       </div>
 
@@ -222,7 +227,8 @@ export default function GestaoInscricoesClient({
         {inscricoes.length === 0 ? (
           <p className="form-hint">Nenhuma inscrição registrada até o momento.</p>
         ) : (
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Lista de inscrições registradas">
+          <table className="data-table data-table-stacked">
             <caption>Inscrições com proteção de PII</caption>
             <thead>
               <tr>
@@ -237,26 +243,27 @@ export default function GestaoInscricoesClient({
             <tbody>
               {inscricoes.map((i) => (
                 <tr key={i.id}>
-                  <td>
+                  <td data-label="Protocolo">
                     <code>{i.protocolo}</code>
                   </td>
-                  <td>
+                  <td data-label="Certame / Cargo">
                     {i.certame_codigo} / {i.cargo_codigo}
                   </td>
-                  <td>
+                  <td data-label="Candidato">
                     {i.candidato_nome} (<code>{i.cpf_mascarado}</code>)
                   </td>
-                  <td>{i.modalidade}</td>
-                  <td>
+                  <td data-label="Modalidade">{i.modalidade}</td>
+                  <td data-label="Situação">
                     <span className={i.status === "CONFIRMADA" ? "badge-status" : "badge-warn"}>
                       {i.status}
                     </span>
                   </td>
-                  <td>{i.cci_emitido ? "Emitido" : "Pendente"}</td>
+                  <td data-label="CCI">{i.cci_emitido ? "Emitido" : "Pendente"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </ResponsiveTable>
         )}
       </div>
     </div>

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ResponsiveTable from "@/components/ResponsiveTable";
 import type { FormEvent } from "react";
 
 interface SnapshotElegivel {
@@ -280,7 +281,8 @@ export default function GestaoConvocacaoAuditoriaClient({
                 <code className="hash-box">SHA-256 Pacote RH: {lt.export_rh_sha256}</code>
               ) : null}
 
-              <table className="data-table">
+              <ResponsiveTable ariaLabel={`Lista de convocados do lote ${lt.numero_edital_convocacao}`}>
+              <table className="data-table data-table-stacked">
                 <caption>Ordem legal de chamada e status individual</caption>
                 <thead>
                   <tr>
@@ -294,15 +296,15 @@ export default function GestaoConvocacaoAuditoriaClient({
                 <tbody>
                   {lt.itens.map((it) => (
                     <tr key={it.id}>
-                      <td>#{it.numero_vaga_global}</td>
-                      <td>
+                      <td data-label="Vaga">#{it.numero_vaga_global}</td>
+                      <td data-label="Origem / Lista">
                         {it.origem_vaga_legal} → {it.lista_efetiva_utilizada}
                       </td>
-                      <td>
+                      <td data-label="Candidato">
                         {it.candidato_nome} (<code>{it.cpf_mascarado}</code>)
                       </td>
-                      <td>{it.status}</td>
-                      <td>
+                      <td data-label="Status">{it.status}</td>
+                      <td data-label="Ações RH">
                         {ehRh && it.status === "CONVOCADO" ? (
                           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                             <button
@@ -338,6 +340,7 @@ export default function GestaoConvocacaoAuditoriaClient({
                   ))}
                 </tbody>
               </table>
+              </ResponsiveTable>
             </div>
           ))
         )}
@@ -360,7 +363,8 @@ export default function GestaoConvocacaoAuditoriaClient({
             </button>
           </div>
 
-          <table className="data-table">
+          <ResponsiveTable ariaLabel="Trilha de auditoria imutável HMAC-SHA256">
+          <table className="data-table data-table-stacked">
             <caption>Últimos atos administrativos encadeados por hash</caption>
             <thead>
               <tr>
@@ -374,17 +378,17 @@ export default function GestaoConvocacaoAuditoriaClient({
             <tbody>
               {auditoria.map((ev) => (
                 <tr key={ev.id}>
-                  <td>{ev.id}</td>
-                  <td>
+                  <td data-label="#">{ev.id}</td>
+                  <td data-label="Ator / Papel">
                     <code>{ev.actor_id}</code> ({ev.actor_role})
                   </td>
-                  <td>
+                  <td data-label="Ação">
                     <strong>{ev.action}</strong>
                   </td>
-                  <td>
+                  <td data-label="Entidade">
                     {ev.entity_type} ({ev.entity_id.slice(0, 12)})
                   </td>
-                  <td>
+                  <td data-label="Hash Encadeado">
                     <code>
                       {ev.prev_hash.slice(0, 10)}… → {ev.entry_hash.slice(0, 14)}…
                     </code>
@@ -393,6 +397,7 @@ export default function GestaoConvocacaoAuditoriaClient({
               ))}
             </tbody>
           </table>
+          </ResponsiveTable>
         </div>
       ) : null}
     </div>
