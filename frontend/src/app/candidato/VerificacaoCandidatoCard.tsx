@@ -42,7 +42,21 @@ export default function VerificacaoCandidatoCard({
   const [tipoDoc, setTipoDoc] = useState(docIdentidadeTipo || "RG_CIN");
   const [msgSucesso, setMsgSucesso] = useState("");
   const [msgErro, setMsgErro] = useState("");
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
   const [confirmacao, setConfirmacao] = useState<DeletionConfirmationRequest | null>(null);
+
+  function abrirAjudaVerificacao() {
+    setAjudaNotice(
+      SystemNotice.help(
+        "A verificação confirma sua identidade cadastral para todos os certames em que você participar na plataforma S2 Projetos.",
+        {
+          title: "Como funciona a Verificação de Candidato",
+          guidance:
+            "1) Envie uma foto nítida do seu rosto (3x4 ou perfil em PNG/JPG até 5 MB). 2) Selecione o tipo do seu documento oficial com foto (RG/CIN, CNH, Carteira Profissional, CTPS ou Passaporte) e anexe o arquivo legível (PDF, PNG ou JPG até 10 MB). Seus arquivos ficam protegidos em cofre privado criptografado (LGPD).",
+        }
+      )
+    );
+  }
 
   const enviandoFoto = isActionBusy("upload-foto");
   const enviandoDoc = isActionBusy("upload-doc");
@@ -186,13 +200,26 @@ export default function VerificacaoCandidatoCard({
           </h2>
         </div>
 
-        <button
-          type="button"
-          className="btn-outline-brand"
-          onClick={() => setExpandido((v) => !v)}
-        >
-          {expandido ? "Recolher Painel de Verificação" : "Gerenciar Foto e Documento"}
-        </button>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.55rem" }}>
+          <button
+            type="button"
+            className="btn-help-inline"
+            onClick={abrirAjudaVerificacao}
+          >
+            <span className="btn-help-badge" aria-hidden="true">
+              ?
+            </span>
+            <span>Ajuda sobre verificação</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-outline-brand"
+            onClick={() => setExpandido((v) => !v)}
+          >
+            {expandido ? "Recolher Painel de Verificação" : "Gerenciar Foto e Documento"}
+          </button>
+        </div>
       </div>
 
       <div style={{ marginTop: opState.isBusy ? "0.85rem" : 0 }}>
@@ -200,19 +227,22 @@ export default function VerificacaoCandidatoCard({
       </div>
 
       <SuspendedNotice
-        notice={SystemNotice.fromErrorOrSuccess({
-          error: msgErro,
-          success: msgSucesso,
-          errorOptions: {
-            title: "Não foi possível atualizar sua verificação cadastral",
-          },
-          successOptions: {
-            title: "Verificação cadastral atualizada",
-          },
-        })}
+        notice={
+          SystemNotice.fromErrorOrSuccess({
+            error: msgErro,
+            success: msgSucesso,
+            errorOptions: {
+              title: "Não foi possível atualizar sua verificação cadastral",
+            },
+            successOptions: {
+              title: "Verificação cadastral atualizada",
+            },
+          }) || ajudaNotice
+        }
         onDismiss={() => {
           setMsgErro("");
           setMsgSucesso("");
+          setAjudaNotice(null);
         }}
       />
 

@@ -1,21 +1,129 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import SuspendedNotice from "@/components/SuspendedNotice";
+import { CandidateEnrollmentGuideBus } from "@/domain/ui/CandidateEnrollmentGuideBus";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CandidatoAuthTabsProps {
   inscreverSlug?: string;
+  inscreverEditalLabel?: string;
 }
 
-export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsProps) {
+export default function CandidatoAuthTabs({
+  inscreverSlug,
+  inscreverEditalLabel,
+}: CandidatoAuthTabsProps) {
   const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
+  const [slugSelecionado, setSlugSelecionado] = useState(inscreverSlug || "");
+  const [rotuloEditalSelecionado, setRotuloEditalSelecionado] = useState(
+    inscreverEditalLabel || inscreverSlug || ""
+  );
   const [aba, setAba] = useState<"login" | "cadastro">(inscreverSlug ? "cadastro" : "login");
   const [erro, setErro] = useState("");
+
+  const focarAbaECampo = useCallback((abaDestino: "login" | "cadastro") => {
+    setErro("");
+    setAba(abaDestino);
+    window.requestAnimationFrame(() => {
+      const targetId = abaDestino === "cadastro" ? "cad-nome" : "login-identificador";
+      const inputEl = document.getElementById(targetId) as HTMLElement | null;
+      if (inputEl) {
+        inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        window.setTimeout(() => {
+          inputEl.focus({ preventScroll: true });
+        }, 260);
+      }
+    });
+  }, []);
+
+  const criarAvisoAjudaInscricao = useCallback(
+    (rotuloEdital: string): SystemNotice =>
+      SystemNotice.help(
+        "Para preencher a ficha de inscrição deste edital, primeiro entre na sua conta ou conclua seu cadastro único de candidato.",
+        {
+          title: "Quase lá — Identifique-se para prosseguir à Inscrição",
+          targetFieldLabel: rotuloEdital || "Edital selecionado",
+          guidance:
+            "1) Primeiro acesso? Clique em 'Criar Meu Cadastro Agora'. 2) Já possui conta? Clique em 'Já Tenho Cadastro (Entrar)'. Assim que entrar, o formulário de inscrição deste edital abrirá automaticamente.",
+          secondaryAction: {
+            label: "Criar Meu Cadastro Agora",
+            primaryStyle: true,
+            onClick: () => focarAbaECampo("cadastro"),
+          },
+          tertiaryAction: {
+            label: "Já Tenho Cadastro (Entrar)",
+            onClick: () => focarAbaECampo("login"),
+          },
+          dismissLabel: "Entendi, fechar ajuda",
+        }
+      ),
+    [focarAbaECampo]
+  );
+
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(() =>
+    inscreverSlug
+      ? SystemNotice.help(
+          "Para preencher a ficha de inscrição deste edital, primeiro entre na sua conta ou conclua seu cadastro único de candidato.",
+          {
+            title: "Quase lá — Identifique-se para prosseguir à Inscrição",
+            targetFieldLabel: inscreverEditalLabel || inscreverSlug,
+            guidance:
+              "1) Primeiro acesso? Clique em 'Criar Meu Cadastro Agora'. 2) Já possui conta? Clique em 'Já Tenho Cadastro (Entrar)'. Assim que entrar, o formulário de inscrição deste edital abrirá automaticamente.",
+            dismissLabel: "Entendi, fechar ajuda",
+          }
+        )
+      : null
+  );
+
+  // Anexa os callbacks interativos de salto guiado na montagem inicial de `?inscrever=...`
+  useEffect(() => {
+    if (inscreverSlug) {
+      setSlugSelecionado(inscreverSlug);
+      const label = inscreverEditalLabel || inscreverSlug;
+      setRotuloEditalSelecionado(label);
+      setAjudaNotice(criarAvisoAjudaInscricao(label));
+    }
+  }, [inscreverSlug, inscreverEditalLabel, criarAvisoAjudaInscricao]);
+
+  // Escuta cliques em "Cadastrar / Entrar para se Inscrever" nos cards abaixo (mesmo na mesma URL)
+  useEffect(() => {
+    return CandidateEnrollmentGuideBus.subscribe(({ slug, editalLabel }) => {
+      setSlugSelecionado(slug);
+      setRotuloEditalSelecionado(editalLabel);
+      setErro("");
+      setAjudaNotice(criarAvisoAjudaInscricao(editalLabel));
+    });
+  }, [criarAvisoAjudaInscricao]);
+
+  function abrirAjudaGeralInscricao() {
+    setAjudaNotice(
+      SystemNotice.help(
+        slugSelecionado
+          ? `Seu acesso já está vinculado ao certame "${rotuloEditalSelecionado}". Após entrar ou criar o cadastro, a ficha de inscrição abrirá direto.`
+          : "Na Área do Candidato você realiza um único cadastro e pode se inscrever em qualquer edital aberto, emitir boleto, pedir isenção e anexar documentos.",
+        {
+          title: "Como realizar sua inscrição passo a passo",
+          targetFieldLabel: slugSelecionado ? rotuloEditalSelecionado : undefined,
+          guidance:
+            "Passo 1: Crie seu cadastro único com CPF, Data de Nascimento e E-mail (ou entre se já tiver conta). Passo 2: Escolha o cargo e a modalidade (Ampla Concorrência ou Cotas). Passo 3: Gere seu protocolo e acompanhe pagamento, isenção e envio de comprovantes no painel.",
+          secondaryAction: {
+            label: "Ir para Criar Cadastro",
+            primaryStyle: true,
+            onClick: () => focarAbaECampo("cadastro"),
+          },
+          tertiaryAction: {
+            label: "Ir para Login",
+            onClick: () => focarAbaECampo("login"),
+          },
+        }
+      )
+    );
+  }
 
   // Login state
   const [identificador, setIdentificador] = useState("");
@@ -94,8 +202,8 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
       return;
     }
 
-    const destino = inscreverSlug
-      ? `/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`
+    const destino = slugSelecionado
+      ? `/candidato/inscrever/${encodeURIComponent(slugSelecionado)}`
       : undefined;
 
     await runAction(
@@ -150,8 +258,8 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
       return;
     }
 
-    const destino = inscreverSlug
-      ? `/candidato/inscrever/${encodeURIComponent(inscreverSlug)}`
+    const destino = slugSelecionado
+      ? `/candidato/inscrever/${encodeURIComponent(slugSelecionado)}`
       : undefined;
 
     await runAction(
@@ -188,36 +296,71 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
 
   return (
     <div className="card">
-      <div className="tab-bar" role="tablist" aria-label="Acesso ou cadastro do candidato">
+      <div
+        className="tab-bar"
+        role="tablist"
+        aria-label="Acesso ou cadastro do candidato"
+        style={{ justifyContent: "space-between", alignItems: "center" }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <button
+            type="button"
+            role="tab"
+            id="tab-login"
+            aria-selected={aba === "login"}
+            aria-controls="painel-login"
+            className={`tab-btn ${aba === "login" ? "tab-btn-active" : ""}`}
+            onClick={() => {
+              setErro("");
+              setAba("login");
+            }}
+          >
+            Já tenho cadastro (Entrar)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-cadastro"
+            aria-selected={aba === "cadastro"}
+            aria-controls="painel-cadastro"
+            className={`tab-btn ${aba === "cadastro" ? "tab-btn-active" : ""}`}
+            onClick={() => {
+              setErro("");
+              setAba("cadastro");
+            }}
+          >
+            Criar meu Cadastro de Candidato
+          </button>
+        </div>
+
         <button
           type="button"
-          role="tab"
-          id="tab-login"
-          aria-selected={aba === "login"}
-          aria-controls="painel-login"
-          className={`tab-btn ${aba === "login" ? "tab-btn-active" : ""}`}
-          onClick={() => {
-            setErro("");
-            setAba("login");
-          }}
+          className="btn-help-inline"
+          onClick={abrirAjudaGeralInscricao}
         >
-          Já tenho cadastro (Entrar)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="tab-cadastro"
-          aria-selected={aba === "cadastro"}
-          aria-controls="painel-cadastro"
-          className={`tab-btn ${aba === "cadastro" ? "tab-btn-active" : ""}`}
-          onClick={() => {
-            setErro("");
-            setAba("cadastro");
-          }}
-        >
-          Criar meu Cadastro de Candidato
+          <span className="btn-help-badge" aria-hidden="true">
+            ?
+          </span>
+          <span>Como me inscrever?</span>
         </button>
       </div>
+
+      {slugSelecionado ? (
+        <div
+          style={{
+            marginBottom: "1rem",
+            padding: "0.55rem 0.85rem",
+            borderRadius: "8px",
+            background: "#f0f9ff",
+            border: "1px solid #bae6fd",
+            fontSize: "0.88rem",
+            color: "#0c4a6e",
+          }}
+        >
+          <strong>Inscrição vinculada:</strong> <code>{rotuloEditalSelecionado}</code> — após entrar
+          ou concluir o cadastro abaixo, sua ficha de inscrição abrirá automaticamente.
+        </div>
+      ) : null}
 
       <ProcessingNoticeBar state={opState} />
 
@@ -243,9 +386,15 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
                       }
                     : undefined,
               })
-            : null
+            : ajudaNotice
         }
-        onDismiss={() => setErro("")}
+        onDismiss={() => {
+          if (erro) {
+            setErro("");
+          } else {
+            setAjudaNotice(null);
+          }
+        }}
       />
 
       {aba === "login" ? (

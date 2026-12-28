@@ -126,6 +126,22 @@ export default function EditarEditalClient({
 
   const [msgErro, setMsgErro] = useState("");
   const [msgInfo, setMsgInfo] = useState("");
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
+
+  function abrirAjudaEdicaoEdital() {
+    setAjudaNotice(
+      SystemNotice.help(
+        ehRascunho
+          ? "Este certame ainda está em RASCUNHO: você pode ajustar cargos, datas e PDF livremente antes da homologação."
+          : `Este certame já está publicado (v${certame.versao_vigente}): toda edição gera automaticamente uma nova versão auditada sem apagar o histórico anterior.`,
+        {
+          title: "Como funciona a Edição Segura e o Histórico Antes/Depois",
+          guidance:
+            "1) Cargos que já possuem candidatos inscritos têm seu código protegido contra remoção. 2) Alterações de datas preservam a janela original na trilha de auditoria. 3) Em editais já publicados, informe o motivo da retificação/ajuste antes de salvar.",
+        }
+      )
+    );
+  }
   const [ocupado, setOcupado] = useState(false);
   const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
     CertameSaveProgressState.idle()
@@ -217,6 +233,12 @@ export default function EditarEditalClient({
     setMsgErro("");
     setMsgInfo("");
 
+    let latestUploadFailure: {
+      title: string;
+      detail: string;
+      remediationHint: string;
+    } | null = null;
+
     const procToken = beginGlobalProcessing(`Substituindo PDF "${file.name}"...`);
     const client = new PdfUploadClient();
     const handle = client.uploadAndAnalyze<{
@@ -225,6 +247,9 @@ export default function EditarEditalClient({
       paginas: number;
     }>(file, (nextState) => {
       setUploadPdfState(nextState);
+      if (nextState.phase === "FAILED" && nextState.failure) {
+        latestUploadFailure = nextState.failure;
+      }
     });
     activeUploadRef.current = handle;
 
@@ -238,7 +263,12 @@ export default function EditarEditalClient({
       setUploadPdfState(PdfUploadProgressState.completed(file.name, file.size, resumo));
       setMsgInfo(resumo);
     } catch {
-      // O diagnóstico detalhado já é exibido no PdfUploadStatusBar inline
+      if (latestUploadFailure) {
+        const fail: { title: string; detail: string; remediationHint: string } =
+          latestUploadFailure;
+        setAjudaNotice(null);
+        setMsgErro(`${fail.title}: ${fail.detail} (${fail.remediationHint})`);
+      }
     } finally {
       endGlobalProcessing(procToken);
       activeUploadRef.current = null;
@@ -519,7 +549,7 @@ export default function EditarEditalClient({
                 successOptions: {
                   title: "Documento do edital atualizado",
                 },
-              })
+              }) || ajudaNotice
         }
         onDismiss={() => {
           if (saveState.phase === "FAILED") {
@@ -528,6 +558,7 @@ export default function EditarEditalClient({
           }
           setMsgErro("");
           setMsgInfo("");
+          setAjudaNotice(null);
         }}
       />
 
@@ -620,7 +651,18 @@ export default function EditarEditalClient({
               Dados do Certame, Cargos e Cronograma
             </h2>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn-help-inline"
+                onClick={abrirAjudaEdicaoEdital}
+              >
+                <span className="btn-help-badge" aria-hidden="true">
+                  ?
+                </span>
+                <span>Ajuda sobre edição</span>
+              </button>
+
               {pdfSha256 && !mostrarSplitPdf ? (
                 <button
                   type="button"

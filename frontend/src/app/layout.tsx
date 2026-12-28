@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import NavigationFeedbackBar from "@/components/NavigationFeedbackBar";
+import { GlobalSuspendedNoticeHost } from "@/components/SuspendedNotice";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="pt-BR">
       <body>
         <NavigationFeedbackBar />
+        <GlobalSuspendedNoticeHost />
         {/* Atalhos obrigatórios e-MAG 3.1 / WCAG 2.4.1 (Bypass Blocks) */}
         <a href="#conteudo-principal" className="skip-link">
           Ir para o conteúdo principal

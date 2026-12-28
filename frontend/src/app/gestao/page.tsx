@@ -38,6 +38,7 @@ export default async function GestaoInternaPage({
           title="Acesso bloqueado por Segregação de Funções (RBAC)"
           message={`Seu perfil atual (${operador.roles.join(", ")}) não possui permissão para acessar o módulo solicitado.`}
           guidance="Utilize apenas os módulos habilitados no seu painel ou solicite a atuação do operador responsável pela respectiva alçada."
+          clearUrlParamsOnDismiss={["acesso_restrito"]}
         />
       ) : null}
 

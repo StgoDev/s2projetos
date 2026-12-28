@@ -31,6 +31,11 @@ Como a plataforma atende múltiplos perfis de público (candidatos em smartphone
 2. **Proibição Absoluta de Auto-Fechamento por Tempo (`Zero Auto-Close Timer`):**
    - Notificações de erro, alerta ou confirmação de ato **nunca podem fechar sozinhas com `setTimeout`**.
    - A notificação deve permanecer suspensa na tela até que o próprio usuário execute uma ação explícita de ciência (`Entendi, fechar aviso`, botão de ação orientativa como *Ir Direto para o Campo*, botão `✕` ou tecla `Escape`), preservando intactos todos os dados já preenchidos no formulário.
-3. **Contraste Institucional, Linguagem Orientativa e Acessibilidade (WCAG 2.1 AA):**
-   - Cabeçalho de alto contraste: vermelho escuro institucional `#7f1d1d` com texto `#ffffff` (`11.1:1`) para erros (`ERROR`), verde institucional `#14532d` com texto `#ffffff` para confirmações (`SUCCESS`) e âmbar escuro `#92400e` para avisos (`WARNING`).
-   - Toda mensagem de erro deve apresentar **o motivo claro** e **a orientação prática do próximo passo** (`NoticeGuidanceResolver`), com `role="alertdialog"` e `aria-modal="true"` nos erros que exigem ciência imediata e foco seguro no botão de fechamento.
+3. **Contraste Institucional, Categorias (`ERROR`, `SUCCESS`, `WARNING`, `HELP`) e Acessibilidade (WCAG 2.1 AA):**
+   - Cabeçalho de alto contraste com `border: 1px solid var(--border);` no card:
+     - `ERROR`: vermelho escuro institucional `#7f1d1d` com texto `#ffffff` (`11.1:1`);
+     - `SUCCESS`: verde institucional `#14532d` com texto `#ffffff`;
+     - `WARNING`: âmbar escuro `#92400e` com texto `#ffffff`;
+     - `HELP` (`SystemNotice.help`): azul institucional `#0b4f6c` com texto `#ffffff` (`8.9:1`) e ícone `?` para orientações de fluxo (ex.: `?inscrever=...`) e botões contextuais **`? Ajuda`**, oferecendo atalhos guiados diretos quando aplicável.
+   - É proibido deixar instruções de redirecionamento/fluxo (como *"Quase lá! Identifique-se abaixo..."*) presas apenas no topo estático da página ou usar `<Link>` para a mesma URL atual sem abrir orientação suspensa visível ao usuário.
+   - Toda mensagem deve apresentar **o motivo/contexto claro** e **a orientação prática do próximo passo** (`NoticeGuidanceResolver` / `Passo a passo`), com `role="alertdialog"` e foco seguro no botão de fechamento sem deslocar `window.scrollY`.

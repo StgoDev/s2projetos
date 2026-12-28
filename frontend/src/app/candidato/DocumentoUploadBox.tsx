@@ -32,6 +32,20 @@ export default function DocumentoUploadBox({
   const [categoria, setCategoria] = useState(defaultCategoria);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
+
+  function abrirAjudaEnvioDocumentos() {
+    setAjudaNotice(
+      SystemNotice.help(
+        "Escolha na lista a categoria exata do arquivo que deseja anexar à sua inscrição.",
+        {
+          title: "Qual arquivo enviar neste painel?",
+          guidance:
+            "• Comprovante de Pagamento: anexe o recibo efetivo do banco (PDF, PNG ou JPG até 10 MB — não envie apenas agendamento). • Prova de Títulos: reúna diplomas e certificados em um único arquivo PDF. • Isenção, Laudo PcD ou Heteroidentificação: anexe a documentação exigida no edital. Todos os arquivos ficam guardados com sigilo LGPD.",
+        }
+      )
+    );
+  }
 
   const ehProvaTitulos = categoria === "TITULOS";
   const acceptFormat = ehProvaTitulos
@@ -94,9 +108,30 @@ export default function DocumentoUploadBox({
         background: aguardandoPagamento && !comprovanteEnviado ? "#f8fafc" : "#ffffff",
       }}
     >
-      <strong>
-        Envio Seguro de Comprovante de Pagamento, Documentos e Prova de Títulos (Cofre Privado LGPD)
-      </strong>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "0.5rem",
+        }}
+      >
+        <strong>
+          Envio Seguro de Comprovante de Pagamento, Documentos e Prova de Títulos (Cofre Privado
+          LGPD)
+        </strong>
+        <button
+          type="button"
+          className="btn-help-inline"
+          onClick={abrirAjudaEnvioDocumentos}
+        >
+          <span className="btn-help-badge" aria-hidden="true">
+            ?
+          </span>
+          <span>Qual arquivo enviar?</span>
+        </button>
+      </div>
       <p className="form-hint" style={{ marginTop: "0.2rem", marginBottom: "0.6rem" }}>
         {ehProvaTitulos
           ? "Formato exigido para Prova de Títulos: arquivo único em PDF (.pdf, até 10 MB)."
@@ -173,22 +208,25 @@ export default function DocumentoUploadBox({
       </div>
 
       <SuspendedNotice
-        notice={SystemNotice.fromErrorOrSuccess({
-          error: erro,
-          success: mensagem,
-          errorOptions: {
-            title: "Não foi possível anexar o arquivo",
-          },
-          successOptions: {
-            title:
-              categoria === "COMPROVANTE_PAGAMENTO"
-                ? "Comprovante enviado para conferência financeira"
-                : "Documento armazenado no cofre privado LGPD",
-          },
-        })}
+        notice={
+          SystemNotice.fromErrorOrSuccess({
+            error: erro,
+            success: mensagem,
+            errorOptions: {
+              title: "Não foi possível anexar o arquivo",
+            },
+            successOptions: {
+              title:
+                categoria === "COMPROVANTE_PAGAMENTO"
+                  ? "Comprovante enviado para conferência financeira"
+                  : "Documento armazenado no cofre privado LGPD",
+            },
+          }) || ajudaNotice
+        }
         onDismiss={() => {
           setErro("");
           setMensagem("");
+          setAjudaNotice(null);
         }}
       />
 

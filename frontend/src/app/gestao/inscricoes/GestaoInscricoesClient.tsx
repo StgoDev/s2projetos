@@ -75,6 +75,20 @@ export default function GestaoInscricoesClient({
   const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
+
+  function abrirAjudaConciliacao() {
+    setAjudaNotice(
+      SystemNotice.help(
+        "Nesta fila aparecem os comprovantes enviados pelos candidatos que estão com inscrição aguardando baixa financeira.",
+        {
+          title: "Como conferir e baixar comprovantes de pagamento",
+          guidance:
+            "1) Clique em 'Ver Comprovante' para abrir o PDF/imagem enviado pelo candidato em nova aba. 2) Confira se o pagamento foi efetivado (e não apenas agendado), o valor da taxa e o Nosso Número. 3) Clique em 'Confirmar Pagamento' para homologar a inscrição ou em 'Recusar' informando o motivo para que o candidato envie novo comprovante.",
+        }
+      )
+    );
+  }
   const [recusaAlvo, setRecusaAlvo] = useState<ComprovantePendenteRow | null>(null);
   const [motivoRecusa, setMotivoRecusa] = useState(
     "Comprovante ilegível ou correspondente a mero agendamento não efetivado."
@@ -297,27 +311,51 @@ export default function GestaoInscricoesClient({
       <ProcessingNoticeBar state={opState} />
 
       <SuspendedNotice
-        notice={SystemNotice.fromErrorOrSuccess({
-          error: erro,
-          success: msg,
-          errorOptions: {
-            title: "Não foi possível concluir a operação financeira/inscrição",
-          },
-          successOptions: {
-            title: "Ato de inscrição / financeiro registrado",
-          },
-        })}
+        notice={
+          SystemNotice.fromErrorOrSuccess({
+            error: erro,
+            success: msg,
+            errorOptions: {
+              title: "Não foi possível concluir a operação financeira/inscrição",
+            },
+            successOptions: {
+              title: "Ato de inscrição / financeiro registrado",
+            },
+          }) || ajudaNotice
+        }
         onDismiss={() => {
           setErro("");
           setMsg("");
+          setAjudaNotice(null);
         }}
       />
 
       {/* Fila Prioritária: Conferência de Comprovantes de Pagamento Enviados pelos Candidatos */}
       <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>
-        <h2 style={{ marginTop: 0 }}>
-          Conferência de Comprovantes de Pagamento Enviados ({comprovantesPendentes.length})
-        </h2>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.65rem",
+            marginBottom: "0.35rem",
+          }}
+        >
+          <h2 style={{ margin: 0 }}>
+            Conferência de Comprovantes de Pagamento Enviados ({comprovantesPendentes.length})
+          </h2>
+          <button
+            type="button"
+            className="btn-help-inline"
+            onClick={abrirAjudaConciliacao}
+          >
+            <span className="btn-help-badge" aria-hidden="true">
+              ?
+            </span>
+            <span>Ajuda da conferência</span>
+          </button>
+        </div>
         <p className="form-hint" style={{ marginTop: 0, marginBottom: "0.85rem" }}>
           Abra o comprovante enviado pelo candidato para conferir autenticidade, valor e Nosso
           Número antes de homologar a baixa financeira.

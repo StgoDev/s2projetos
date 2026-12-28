@@ -1891,6 +1891,10 @@ main:focus-visible {
   background: #92400e;
 }
 
+.suspended-notice-header-help {
+  background: var(--primary);
+}
+
 .suspended-notice-title-row {
   display: flex;
   align-items: center;
@@ -1961,6 +1965,16 @@ main:focus-visible {
   font-weight: 700;
 }
 
+.suspended-notice-target-field-help {
+  color: var(--navy-900);
+}
+
+.suspended-notice-target-field-help code {
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  color: #0c4a6e;
+}
+
 .suspended-notice-message {
   margin: 0;
   font-size: 1rem;
@@ -1985,6 +1999,13 @@ main:focus-visible {
   border-color: #fecaca;
   border-left: 4px solid #7f1d1d;
   color: #1e293b;
+}
+
+.suspended-notice-guidance-help {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  border-left: 4px solid var(--primary);
+  color: #0f172a;
 }
 
 .suspended-notice-footer {
@@ -2040,6 +2061,83 @@ main:focus-visible {
 .suspended-notice-confirm-btn-success {
   background: #14532d;
   border-color: #14532d;
+}
+
+.suspended-notice-confirm-btn-help {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.btn-help-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  background: #f0f9ff;
+  color: var(--primary);
+  border: 1px solid #7dd3fc;
+  border-radius: 999px;
+  padding: 0.36rem 0.82rem;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-help-inline:hover {
+  background: #e0f2fe;
+  border-color: var(--primary);
+}
+
+.btn-help-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Campo de Consulta com Botão Integrado de Limpeza de Input e Memória (Regra 07 §3.5) */
+.clearable-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.clearable-input-has-btn {
+  padding-right: 2.65rem !important;
+}
+
+.clearable-input-btn {
+  position: absolute;
+  right: 0.5rem;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-alt);
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.clearable-input-btn:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #7f1d1d;
 }
 
 @media (max-width: 640px) {

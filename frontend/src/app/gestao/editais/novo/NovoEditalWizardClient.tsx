@@ -157,6 +157,20 @@ export default function NovoEditalWizardClient({
   const [listaOrgaos, setListaOrgaos] = useState<OrgaoItem[]>(initialOrgaos);
   const [msgSucesso, setMsgSucesso] = useState("");
   const [msgErro, setMsgErro] = useState("");
+  const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
+
+  function abrirAjudaCadastroPdf() {
+    setAjudaNotice(
+      SystemNotice.help(
+        "O cadastro parte do PDF oficial enviado pelo órgão público para agilizar a configuração e evitar erros de digitação.",
+        {
+          title: "Como cadastrar um Novo Edital a partir do PDF",
+          guidance:
+            "1) Clique em 'Selecionar PDF do Órgão (.pdf)' para extrair automaticamente cargos, vagas, taxas, cronograma e o código SHA-256. 2) Confira os dados lado a lado com o PDF (e confirme o Órgão Contratante caso seja novo). 3) Clique em 'Salvar Rascunho' no final da página para disponibilizar o certame para homologação.",
+        }
+      )
+    );
+  }
   const [ocupado, setOcupado] = useState(false);
   const [cadastrandoOrgao, setCadastrandoOrgao] = useState(false);
   const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
@@ -251,10 +265,19 @@ export default function NovoEditalWizardClient({
     setMsgErro("");
     setMsgSucesso("");
 
+    let latestUploadFailure: {
+      title: string;
+      detail: string;
+      remediationHint: string;
+    } | null = null;
+
     const procToken = beginGlobalProcessing(`Analisando PDF "${file.name}"...`);
     const client = new PdfUploadClient();
     const handle = client.uploadAndAnalyze<AnalisePdfResponse>(file, (nextState) => {
       setUploadPdfState(nextState);
+      if (nextState.phase === "FAILED" && nextState.failure) {
+        latestUploadFailure = nextState.failure;
+      }
     });
     activeUploadRef.current = handle;
 
@@ -330,7 +353,12 @@ export default function NovoEditalWizardClient({
       setUploadPdfState(PdfUploadProgressState.completed(file.name, file.size, resumoMsg));
       setMsgSucesso(`PDF analisado com sucesso! ${resumoMsg}`);
     } catch {
-      // O diagnóstico detalhado já está visível no PdfUploadStatusBar logo abaixo do botão de upload
+      if (latestUploadFailure) {
+        const fail: { title: string; detail: string; remediationHint: string } =
+          latestUploadFailure;
+        setAjudaNotice(null);
+        setMsgErro(`${fail.title}: ${fail.detail} (${fail.remediationHint})`);
+      }
     } finally {
       endGlobalProcessing(procToken);
       activeUploadRef.current = null;
@@ -681,7 +709,7 @@ export default function NovoEditalWizardClient({
                 successOptions: {
                   title: "Etapa concluída com sucesso",
                 },
-              })
+              }) || ajudaNotice
         }
         onDismiss={() => {
           if (saveState.phase === "FAILED") {
@@ -690,6 +718,7 @@ export default function NovoEditalWizardClient({
           }
           setMsgErro("");
           setMsgSucesso("");
+          setAjudaNotice(null);
         }}
       />
 
@@ -723,7 +752,18 @@ export default function NovoEditalWizardClient({
             </p>
           </div>
 
-          <div>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.6rem" }}>
+            <button
+              type="button"
+              className="btn-help-inline"
+              onClick={abrirAjudaCadastroPdf}
+            >
+              <span className="btn-help-badge" aria-hidden="true">
+                ?
+              </span>
+              <span>Ajuda deste cadastro</span>
+            </button>
+
             <label
               htmlFor="upload-pdf-edital"
               className="btn-solid-brand"
@@ -758,7 +798,7 @@ export default function NovoEditalWizardClient({
 
         {resumoExtracao ? (
           <div style={{ marginTop: "1rem" }}>
-            <div className="alert-success" style={{ marginBottom: "0.75rem" }}>
+            <div className="editable-item-card" style={{ marginBottom: "0.75rem" }}>
               <strong>Arquivo carregado:</strong> {resumoExtracao.nomeArquivo} (
               {resumoExtracao.paginas} páginas • {resumoExtracao.tamanhoKb} KB) •{" "}
               <strong>SHA-256 calculado:</strong> <code>{pdfSha256}</code>

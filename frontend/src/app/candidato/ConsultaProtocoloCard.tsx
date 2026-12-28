@@ -1,11 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
+import ClearableInput from "@/components/ClearableInput";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import SuspendedNotice from "@/components/SuspendedNotice";
-import { SystemNotice } from "@/domain/ui/SystemNotice";
+import { CandidateEnrollmentGuideBus } from "@/domain/ui/CandidateEnrollmentGuideBus";
+import {
+  SystemNotice,
+  TransientUrlParamsCleaner,
+} from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 export interface ProtocoloPublicoResumo {
@@ -22,19 +27,26 @@ export interface ProtocoloPublicoResumo {
 interface ConsultaProtocoloCardProps {
   initialProtocolo?: string;
   initialResultado?: ProtocoloPublicoResumo | null;
+  hasEnrollmentIntent?: boolean;
 }
 
 export default function ConsultaProtocoloCard({
   initialProtocolo = "",
   initialResultado = null,
+  hasEnrollmentIntent = false,
 }: ConsultaProtocoloCardProps) {
   const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
-  const [protocoloInput, setProtocoloInput] = useState(initialProtocolo);
+  const [protocoloInput, setProtocoloInput] = useState(() =>
+    hasEnrollmentIntent && !initialResultado ? "" : initialProtocolo
+  );
   const [resultado, setResultado] = useState<ProtocoloPublicoResumo | null>(initialResultado);
 
   const [notice, setNotice] = useState<SystemNotice | null>(() => {
     const cleanInit = initialProtocolo.trim();
     if (!cleanInit) return null;
+    if (hasEnrollmentIntent) {
+      return null;
+    }
     if (initialResultado) {
       return SystemNotice.success(
         `Protocolo ${initialResultado.protocolo} • Candidato: ${initialResultado.candidato_nome} (${initialResultado.cpf_mascarado}) • Cargo: ${initialResultado.cargo_codigo} • Situação: ${initialResultado.status}.`,
@@ -52,6 +64,49 @@ export default function ConsultaProtocoloCard({
     );
   });
 
+  // Higieniza imediatamente qualquer `?protocolo=...` inválido ou sobreposto por `?inscrever=...`
+  useEffect(() => {
+    if (initialProtocolo.trim() && (!initialResultado || hasEnrollmentIntent)) {
+      TransientUrlParamsCleaner.removeParams(["protocolo"]);
+    }
+  }, [initialProtocolo, initialResultado, hasEnrollmentIntent]);
+
+  // Limpeza cruzada ao iniciar fluxo de inscrição ("Cadastrar / Entrar para se Inscrever")
+  useEffect(() => {
+    return CandidateEnrollmentGuideBus.subscribe(() => {
+      TransientUrlParamsCleaner.removeParams(["protocolo"]);
+      setNotice(null);
+      setResultado((prev) => {
+        if (!prev) {
+          setProtocoloInput("");
+        }
+        return prev;
+      });
+    });
+  }, []);
+
+  function limparConsultaCompleta() {
+    setProtocoloInput("");
+    setResultado(null);
+    setNotice(null);
+    TransientUrlParamsCleaner.removeParams(["protocolo"]);
+  }
+
+  function handleInputChange(nextRaw: string) {
+    const upper = nextRaw.toUpperCase();
+    setProtocoloInput(upper);
+    if (!upper.trim()) {
+      setResultado(null);
+      setNotice(null);
+      TransientUrlParamsCleaner.removeParams(["protocolo"]);
+    }
+  }
+
+  function handleDismissNotice() {
+    TransientUrlParamsCleaner.removeParams(["protocolo"]);
+    setNotice(null);
+  }
+
   async function handleConsultar(e: FormEvent) {
     e.preventDefault();
     setNotice(null);
@@ -61,6 +116,7 @@ export default function ConsultaProtocoloCard({
 
     if (!codigoNormalizado) {
       setResultado(null);
+      TransientUrlParamsCleaner.removeParams(["protocolo"]);
       setNotice(
         SystemNotice.error(
           "Informe o número do protocolo de inscrição antes de verificar a situação.",
@@ -86,14 +142,8 @@ export default function ConsultaProtocoloCard({
           );
           const data = await resp.json();
 
-          // Atualiza a query na barra de endereços sem recarregar a página e sem mover a rolagem
-          if (typeof window !== "undefined") {
-            const url = new URL(window.location.href);
-            url.searchParams.set("protocolo", codigoNormalizado);
-            window.history.replaceState(window.history.state, "", url.toString());
-          }
-
           if (!resp.ok) {
+            TransientUrlParamsCleaner.removeParams(["protocolo"]);
             setResultado(null);
             setNotice(
               SystemNotice.error(
@@ -102,8 +152,12 @@ export default function ConsultaProtocoloCard({
                 {
                   title: "Protocolo não localizado",
                   guidance:
-                    "Confira se digitou o código completo com letras, números e hifens exatamente como consta no seu comprovante.",
+                    "Confira se digitou o código completo com letras, números e hifens exatamente como consta no seu comprovante, ou clique em 'Limpar Campo' para iniciar nova consulta.",
                   targetFieldLabel: "Número do Protocolo de Inscrição",
+                  secondaryAction: {
+                    label: "Limpar Campo de Protocolo",
+                    onClick: limparConsultaCompleta,
+                  },
                 }
               )
             );
@@ -112,6 +166,9 @@ export default function ConsultaProtocoloCard({
 
           const localizado = data as ProtocoloPublicoResumo;
           setResultado(localizado);
+          TransientUrlParamsCleaner.setAndClean({
+            set: { protocolo: codigoNormalizado },
+          });
           setNotice(
             SystemNotice.success(
               `Protocolo ${localizado.protocolo} • Candidato: ${localizado.candidato_nome} (${localizado.cpf_mascarado}) • Cargo: ${localizado.cargo_codigo} • Situação: ${localizado.status}.`,
@@ -122,6 +179,7 @@ export default function ConsultaProtocoloCard({
           );
           return true;
         } catch {
+          TransientUrlParamsCleaner.removeParams(["protocolo"]);
           setResultado(null);
           setNotice(
             SystemNotice.error(
@@ -137,10 +195,12 @@ export default function ConsultaProtocoloCard({
     );
   }
 
+  const temConteudoParaLimpar = protocoloInput.length > 0 || resultado !== null;
+
   return (
     <section className="section-block" aria-labelledby="consulta-protocolo-heading">
       <ProcessingNoticeBar state={opState} />
-      <SuspendedNotice notice={notice} onDismiss={() => setNotice(null)} />
+      <SuspendedNotice notice={notice} onDismiss={handleDismissNotice} />
 
       <div className="card">
         <h2 id="consulta-protocolo-heading" style={{ marginTop: 0 }}>
@@ -151,37 +211,59 @@ export default function ConsultaProtocoloCard({
             <label htmlFor="campo-protocolo" className="form-label">
               Número do Protocolo de Inscrição
             </label>
-            <input
+            <ClearableInput
               id="campo-protocolo"
               name="protocolo"
               type="text"
               value={protocoloInput}
-              onChange={(e) => setProtocoloInput(e.target.value.toUpperCase())}
+              disabled={isBusy}
+              onValueChange={handleInputChange}
+              onClear={limparConsultaCompleta}
+              clearLabel="Limpar número do protocolo"
               autoComplete="off"
-              className="form-input"
-              style={{ maxWidth: "440px" }}
+              wrapperStyle={{ maxWidth: "440px" }}
               placeholder="Ex.: INSC-PMBL-002-2026-A1B2C3D4E5"
             />
           </div>
-          <AsyncActionButton
-            type="submit"
-            className="btn-outline-brand"
-            loading={isActionBusy("consultar-protocolo")}
-            anyBusy={isBusy}
-            loadingLabel="Consultando protocolo..."
-            style={{ cursor: "pointer" }}
-          >
-            Verificar Situação do Protocolo
-          </AsyncActionButton>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.65rem", alignItems: "center" }}>
+            <AsyncActionButton
+              type="submit"
+              className="btn-outline-brand"
+              loading={isActionBusy("consultar-protocolo")}
+              anyBusy={isBusy}
+              loadingLabel="Consultando protocolo..."
+              style={{ cursor: "pointer" }}
+            >
+              Verificar Situação do Protocolo
+            </AsyncActionButton>
+
+            {temConteudoParaLimpar ? (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={limparConsultaCompleta}
+                className="btn-danger-outline"
+                style={{ cursor: isBusy ? "not-allowed" : "pointer", minHeight: "42px" }}
+              >
+                ✕ Limpar Campo
+              </button>
+            ) : null}
+          </div>
         </form>
 
         {resultado ? (
-          <div style={{ marginTop: "1rem" }} role="status" aria-live="polite">
-            <div className="alert-success" style={{ marginBottom: 0 }}>
-              <strong>Protocolo Localizado:</strong> {resultado.protocolo} •{" "}
-              <strong>Candidato:</strong> {resultado.candidato_nome} ({resultado.cpf_mascarado}) •{" "}
-              <strong>Cargo:</strong> {resultado.cargo_codigo} • <strong>Situação:</strong>{" "}
-              {resultado.status}
+          <div
+            style={{ marginTop: "1rem" }}
+            role="region"
+            aria-label="Resumo do protocolo consultado"
+          >
+            <div className="editable-item-card" style={{ marginBottom: 0 }}>
+              <strong>Protocolo Localizado:</strong> <code>{resultado.protocolo}</code> •{" "}
+              <strong>Candidato:</strong> {resultado.candidato_nome} (
+              <code>{resultado.cpf_mascarado}</code>) • <strong>Cargo:</strong>{" "}
+              {resultado.cargo_codigo} • <strong>Situação:</strong>{" "}
+              <span className="badge-status">{resultado.status}</span>
             </div>
           </div>
         ) : null}

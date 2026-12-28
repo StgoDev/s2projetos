@@ -6,7 +6,10 @@ import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import SuspendedNotice from "@/components/SuspendedNotice";
-import { SystemNotice } from "@/domain/ui/SystemNotice";
+import {
+  SystemNotice,
+  TransientUrlParamsCleaner,
+} from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CertameItem {
@@ -181,6 +184,7 @@ export default function GestaoEditaisClient({
           },
         })}
         onDismiss={() => {
+          TransientUrlParamsCleaner.removeParams(["criado", "editado"]);
           setMsgErro("");
           setMsgSucesso("");
         }}

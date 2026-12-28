@@ -5,6 +5,7 @@ import CandidatoAuthTabs from "./CandidatoAuthTabs";
 import CandidatoLogoutButton from "./CandidatoLogoutButton";
 import ConsultaProtocoloCard from "./ConsultaProtocoloCard";
 import DocumentoUploadBox from "./DocumentoUploadBox";
+import SelecionarEditalVisitanteButton from "./SelecionarEditalVisitanteButton";
 import VerificacaoCandidatoCard from "./VerificacaoCandidatoCard";
 
 export const dynamic = "force-dynamic";
@@ -193,6 +194,13 @@ export default async function CandidatoPortalPage({
   ]);
 
   if (!painel) {
+    const editalSelecionadoObj = params.inscrever
+      ? editaisAbertos.find((ed) => ed.slug === params.inscrever)
+      : undefined;
+    const editalSelecionadoLabel = editalSelecionadoObj
+      ? `${editalSelecionadoObj.orgao_sigla} — Edital nº ${editalSelecionadoObj.numero_edital} (${editalSelecionadoObj.titulo})`
+      : params.inscrever;
+
     return (
       <section aria-labelledby="titulo-area-candidato">
         <div className="section-header">
@@ -206,14 +214,10 @@ export default async function CandidatoPortalPage({
           </p>
         </div>
 
-        {params.inscrever ? (
-          <div className="alert-success" role="status" aria-live="polite">
-            <strong>Quase lá!</strong> Identifique-se ou crie seu cadastro abaixo para prosseguir
-            diretamente ao formulário de inscrição do edital selecionado.
-          </div>
-        ) : null}
-
-        <CandidatoAuthTabs inscreverSlug={params.inscrever} />
+        <CandidatoAuthTabs
+          inscreverSlug={params.inscrever}
+          inscreverEditalLabel={editalSelecionadoLabel}
+        />
 
         {/* Editais Abertos visíveis para incentivar inscrição */}
         <section className="section-block" aria-labelledby="abertos-visitante-heading">
@@ -236,12 +240,10 @@ export default async function CandidatoPortalPage({
                 {ed.cargos.map((c) => `${c.nome} (R$ ${c.taxa_inscricao})`).join(" • ")}
               </p>
               <div className="edital-actions">
-                <Link
-                  href={`/candidato?inscrever=${encodeURIComponent(ed.slug)}`}
-                  className="btn-solid-brand"
-                >
-                  Cadastrar / Entrar para se Inscrever
-                </Link>
+                <SelecionarEditalVisitanteButton
+                  slug={ed.slug}
+                  editalLabel={`${ed.orgao_sigla} — Edital nº ${ed.numero_edital} (${ed.titulo})`}
+                />
                 <Link href={`/editais/${ed.slug}`} className="btn-outline-brand">
                   Ler Edital e Baixar PDF
                 </Link>
@@ -254,6 +256,7 @@ export default async function CandidatoPortalPage({
         <ConsultaProtocoloCard
           initialProtocolo={params.protocolo || ""}
           initialResultado={protocoloConsultado}
+          hasEnrollmentIntent={Boolean(params.inscrever)}
         />
       </section>
     );
@@ -336,6 +339,7 @@ export default async function CandidatoPortalPage({
           title="Inscrição registrada com sucesso!"
           message={`Seu protocolo oficial auditável é ${params.novo_protocolo}.`}
           guidance="Confira abaixo no cartão da sua inscrição os detalhes de pagamento/isenção e o campo para anexar comprovantes ou documentos."
+          clearUrlParamsOnDismiss={["novo_protocolo"]}
         />
       ) : null}
 

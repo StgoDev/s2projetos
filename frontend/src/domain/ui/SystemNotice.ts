@@ -1,19 +1,20 @@
 /**
  * Domínio Orientado a Objetos para Notificações Suspensas Persistentes (Regra 05 & Regra 06 §2).
  *
- * Princípios SOLID aplicados:
- * - SRP: `SystemNotice` modela apenas o estado imutável da notificação; `NoticeGuidanceResolver`
- *   concentra apenas a tradução de mensagens técnicas/negociais em orientações práticas ao usuário.
- * - OCP: Novas regras de orientação podem ser adicionadas em ` GUIDANCE_RULES` sem alterar os componentes React.
- * - ISP: `SystemNoticeAction` expõe contrato mínimo para ações contextuais (link ou callback).
+ * Categorias suportadas:
+ * - `ERROR`: falhas de validação, regras de negócio, permissão ou comunicação (`#7f1d1d`);
+ * - `SUCCESS`: confirmações de protocolo, gravação ou homologação (`#14532d`);
+ * - `WARNING`: alertas preventivos (`#92400e`);
+ * - `HELP`: orientações passo a passo de fluxo e ajuda contextual ao usuário (`#0b4f6c`).
  */
 
-export type SystemNoticeSeverity = "ERROR" | "SUCCESS" | "WARNING";
+export type SystemNoticeSeverity = "ERROR" | "SUCCESS" | "WARNING" | "HELP";
 
 export interface SystemNoticeAction {
   readonly label: string;
   readonly href?: string;
   readonly externalNewTab?: boolean;
+  readonly primaryStyle?: boolean;
   readonly onClick?: () => void;
 }
 
@@ -129,6 +130,7 @@ export interface SystemNoticeOptions {
   readonly guidance?: string;
   readonly targetFieldLabel?: string;
   readonly secondaryAction?: SystemNoticeAction;
+  readonly tertiaryAction?: SystemNoticeAction;
   readonly dismissLabel?: string;
 }
 
@@ -139,6 +141,7 @@ export class SystemNotice {
   public readonly guidance: string;
   public readonly targetFieldLabel: string;
   public readonly secondaryAction?: SystemNoticeAction;
+  public readonly tertiaryAction?: SystemNoticeAction;
   public readonly dismissLabel: string;
 
   private constructor(params: {
@@ -148,6 +151,7 @@ export class SystemNotice {
     guidance: string;
     targetFieldLabel?: string;
     secondaryAction?: SystemNoticeAction;
+    tertiaryAction?: SystemNoticeAction;
     dismissLabel: string;
   }) {
     this.severity = params.severity;
@@ -156,6 +160,7 @@ export class SystemNotice {
     this.guidance = params.guidance;
     this.targetFieldLabel = params.targetFieldLabel ?? "";
     this.secondaryAction = params.secondaryAction;
+    this.tertiaryAction = params.tertiaryAction;
     this.dismissLabel = params.dismissLabel;
   }
 
@@ -168,6 +173,7 @@ export class SystemNotice {
       guidance: NoticeGuidanceResolver.resolveForError(trimmed, options.guidance),
       targetFieldLabel: options.targetFieldLabel,
       secondaryAction: options.secondaryAction,
+      tertiaryAction: options.tertiaryAction,
       dismissLabel: options.dismissLabel || "Entendi, fechar aviso",
     });
   }
@@ -181,6 +187,7 @@ export class SystemNotice {
       guidance: (options.guidance || "").trim(),
       targetFieldLabel: options.targetFieldLabel,
       secondaryAction: options.secondaryAction,
+      tertiaryAction: options.tertiaryAction,
       dismissLabel: options.dismissLabel || "Entendi, fechar aviso",
     });
   }
@@ -194,7 +201,22 @@ export class SystemNotice {
       guidance: (options.guidance || "").trim(),
       targetFieldLabel: options.targetFieldLabel,
       secondaryAction: options.secondaryAction,
+      tertiaryAction: options.tertiaryAction,
       dismissLabel: options.dismissLabel || "Entendi, fechar aviso",
+    });
+  }
+
+  public static help(message: string, options: SystemNoticeOptions = {}): SystemNotice {
+    const trimmed = message.trim();
+    return new SystemNotice({
+      severity: "HELP",
+      title: options.title || "Ajuda e orientação para continuar",
+      message: trimmed,
+      guidance: (options.guidance || "").trim(),
+      targetFieldLabel: options.targetFieldLabel,
+      secondaryAction: options.secondaryAction,
+      tertiaryAction: options.tertiaryAction,
+      dismissLabel: options.dismissLabel || "Entendi, fechar ajuda",
     });
   }
 
@@ -211,5 +233,134 @@ export class SystemNotice {
       return SystemNotice.success(params.success, params.successOptions);
     }
     return null;
+  }
+}
+
+type SystemNoticeListener = () => void;
+
+/**
+ * Barramento global observável (`useSyncExternalStore`) para disparo imperativo
+ * de Notificações Suspensas a partir de qualquer serviço, hook ou módulo do sistema,
+ * renderizadas pelo `<GlobalSuspendedNoticeHost />` no `RootLayout` (Regra 07).
+ */
+export class SystemNoticeBus {
+  private static currentNotice: SystemNotice | null = null;
+  private static readonly listeners = new Set<SystemNoticeListener>();
+
+  public static publish(notice: SystemNotice): void {
+    SystemNoticeBus.currentNotice = notice;
+    SystemNoticeBus.emit();
+  }
+
+  public static clear(): void {
+    if (!SystemNoticeBus.currentNotice) return;
+    SystemNoticeBus.currentNotice = null;
+    SystemNoticeBus.emit();
+  }
+
+  public static subscribe(listener: SystemNoticeListener): () => void {
+    SystemNoticeBus.listeners.add(listener);
+    return () => {
+      SystemNoticeBus.listeners.delete(listener);
+    };
+  }
+
+  public static getSnapshot(): SystemNotice | null {
+    return SystemNoticeBus.currentNotice;
+  }
+
+  public static getServerSnapshot(): SystemNotice | null {
+    return null;
+  }
+
+  private static emit(): void {
+    for (const listener of SystemNoticeBus.listeners) {
+      listener();
+    }
+  }
+}
+
+/**
+ * Higienizador OOP de parâmetros transitórios na barra de endereços (Regra 07 §3).
+ * Remove query params já consumidos ou inválidos usando `window.history.replaceState`
+ * sem recarregar a página e sem deslocar `window.scrollY`.
+ */
+export class TransientUrlParamsCleaner {
+  public static readonly TRANSIENT_NOTICE_PARAMS = [
+    "protocolo",
+    "novo_protocolo",
+    "acesso_restrito",
+    "criado",
+    "editado",
+  ] as const;
+
+  public static removeParams(paramNames: readonly string[]): void {
+    if (typeof window === "undefined" || paramNames.length === 0) return;
+    const currentUrl = new URL(window.location.href);
+    let mutated = false;
+    for (const key of paramNames) {
+      if (currentUrl.searchParams.has(key)) {
+        currentUrl.searchParams.delete(key);
+        mutated = true;
+      }
+    }
+    if (mutated) {
+      const cleanRelative = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+      window.history.replaceState(window.history.state, "", cleanRelative);
+    }
+  }
+
+  public static setAndClean(options: {
+    set?: Record<string, string>;
+    remove?: readonly string[];
+  }): void {
+    if (typeof window === "undefined") return;
+    const currentUrl = new URL(window.location.href);
+    for (const key of options.remove ?? []) {
+      currentUrl.searchParams.delete(key);
+    }
+    for (const [key, value] of Object.entries(options.set ?? {})) {
+      if (value) {
+        currentUrl.searchParams.set(key, value);
+      } else {
+        currentUrl.searchParams.delete(key);
+      }
+    }
+    const cleanRelative = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+    window.history.replaceState(window.history.state, "", cleanRelative);
+  }
+}
+
+/**
+ * Árbitro Global de Exclusividade de Notificação Suspensa (Regra 07 §3.4).
+ * Garante que apenas 1 única instância de `SuspendedNotice` esteja aberta na tela por vez:
+ * ao abrir um novo aviso, qualquer aviso anterior aberto em outro componente é fechado.
+ */
+export class ActiveNoticeArbitrator {
+  private static activeOwnerId: string | null = null;
+  private static activeDismissCallback: (() => void) | null = null;
+
+  public static claim(ownerId: string, dismissCallback: () => void): void {
+    if (
+      ActiveNoticeArbitrator.activeOwnerId &&
+      ActiveNoticeArbitrator.activeOwnerId !== ownerId &&
+      ActiveNoticeArbitrator.activeDismissCallback
+    ) {
+      const previousDismiss = ActiveNoticeArbitrator.activeDismissCallback;
+      ActiveNoticeArbitrator.activeOwnerId = ownerId;
+      ActiveNoticeArbitrator.activeDismissCallback = dismissCallback;
+      previousDismiss();
+      return;
+    }
+
+    ActiveNoticeArbitrator.activeOwnerId = ownerId;
+    ActiveNoticeArbitrator.activeDismissCallback = dismissCallback;
+  }
+
+  public static release(ownerId: string): void {
+    if (ActiveNoticeArbitrator.activeOwnerId === ownerId) {
+      ActiveNoticeArbitrator.activeOwnerId = null;
+      ActiveNoticeArbitrator.activeDismissCallback = null;
+    }
   }
 }

@@ -124,6 +124,14 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
           },
           successOptions: {
             title: "Registro auditado pela comissão",
+            secondaryAction: urlTemporaria
+              ? {
+                  label: "Abrir Artefato Privado Assinado ↗",
+                  href: urlTemporaria,
+                  externalNewTab: true,
+                  primaryStyle: true,
+                }
+              : undefined,
           },
         })}
         onDismiss={() => {
@@ -207,10 +215,10 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
               )}
 
               {urlTemporaria ? (
-                <div className="alert-success" style={{ marginTop: "0.85rem" }}>
+                <div className="editable-item-card" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
                   <strong>Acesso Temporário Liberado:</strong>{" "}
                   <a href={urlTemporaria} target="_blank" rel="noreferrer">
-                    Abrir Artefato Privado Assinado
+                    Abrir Artefato Privado Assinado ↗
                   </a>
                 </div>
               ) : null}
