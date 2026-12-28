@@ -15,5 +15,9 @@ globs: "**/frontend/**/*.ts, **/frontend/**/*.tsx"
 - **Segurança e Isolamento de Cache (Zero Vazamento de PII):**
   - Rotas autenticadas (`/candidato/**`, `/banca/**`, `/auditoria/**`) devem forçar `dynamic = "force-dynamic"` e `Cache-Control: private, no-store, max-age=0`.
   - Nunca armazene tokens sensíveis, CPF, laudos ou respostas de recursos em `localStorage`; prefira cookies `HttpOnly`, `Secure`, `SameSite=Lax/Strict`.
-- **Feedback em Tempo Real e Transições Assíncronas (Regra 06):**
-  - Toda nova árvore de rotas SSR/`force-dynamic` exige `loading.tsx` (`PageLoadingState`), e toda ação cliente que chame `fetch()` seguido de `router.push()` ou `router.refresh()` deve usar `useAsyncAction` (`useTransition`) + `AsyncActionButton`/`InlineSpinner` (`aria-busy="true"`) para nunca destravar o botão antes da re-renderização completa dos Server Components.
+- **Ações 100% Assíncronas, Tela Global de Processando e Transições (Regra 06):**
+  - É proibido usar `<form action="..." method="get|post">` com recarregamento completo de página; toda consulta, busca ou mutação deve ser assíncrona via Client Component (`fetch` na BFF + `useAsyncAction`).
+  - Toda ação assíncrona deve acionar automaticamente a tela global de processando (`AsyncActivityBus` + `NavigationFeedbackBar`) além do `AsyncActionButton`/`InlineSpinner` (`aria-busy="true"`), usando `useTransition` para cobrir `router.push()`/`router.refresh()` até o término real da atualização da tela.
+  - Toda nova árvore de rotas SSR/`force-dynamic` exige `loading.tsx` (`PageLoadingState`).
+- **Notificações Suspensas com Fechamento Exclusivo pelo Usuário (Regra 06 §2):**
+  - Todo retorno de erro, validação ou confirmação de ação deve usar `SuspendedNotice` + `SystemNotice` (`position: fixed` na viewport, cabeçalho `#7f1d1d` para erros e `#14532d` para confirmações, orientação clara do próximo passo e fechamento **exclusivamente manual pelo usuário**, sendo proibido auto-close por `setTimeout` ou banners de erro estáticos apenas no topo da página).

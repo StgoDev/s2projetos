@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
 import InlineSpinner from "@/components/InlineSpinner";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface DocumentoUploadBoxProps {
@@ -170,19 +172,29 @@ export default function DocumentoUploadBox({
         </label>
       </div>
 
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: mensagem,
+          errorOptions: {
+            title: "Não foi possível anexar o arquivo",
+          },
+          successOptions: {
+            title:
+              categoria === "COMPROVANTE_PAGAMENTO"
+                ? "Comprovante enviado para conferência financeira"
+                : "Documento armazenado no cofre privado LGPD",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMensagem("");
+        }}
+      />
+
       {isBusy ? (
         <p className="form-hint" style={{ color: "#075985", fontWeight: 700, margin: "0.45rem 0 0" }}>
           {opState.bannerNotice}
-        </p>
-      ) : null}
-      {erro ? (
-        <p className="form-hint" style={{ color: "#b91c1c", fontWeight: 600, margin: "0.45rem 0 0" }}>
-          {erro}
-        </p>
-      ) : null}
-      {mensagem ? (
-        <p className="form-hint" style={{ color: "#15803d", fontWeight: 600, margin: "0.45rem 0 0" }}>
-          {mensagem}
         </p>
       ) : null}
     </div>

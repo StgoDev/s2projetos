@@ -4,6 +4,8 @@ import { useState } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CargoRef {
@@ -183,16 +185,22 @@ export default function GestaoRecursosSnapshotsClient({
     <div>
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      {msg ? (
-        <div className="alert-success" role="status">
-          {msg}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: msg,
+          errorOptions: {
+            title: "Não foi possível concluir a operação em Recursos / Classificação",
+          },
+          successOptions: {
+            title: "Operação homologada e auditada",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMsg("");
+        }}
+      />
 
       {/* Seção 1: Gabarito Oficial & Geração de Snapshot Imutável */}
       <div className="card">

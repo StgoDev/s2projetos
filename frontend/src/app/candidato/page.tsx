@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { InitialSuspendedNotice } from "@/components/SuspendedNotice";
 import CandidatoAuthTabs from "./CandidatoAuthTabs";
 import CandidatoLogoutButton from "./CandidatoLogoutButton";
+import ConsultaProtocoloCard from "./ConsultaProtocoloCard";
 import DocumentoUploadBox from "./DocumentoUploadBox";
 import VerificacaoCandidatoCard from "./VerificacaoCandidatoCard";
 
@@ -248,52 +250,11 @@ export default async function CandidatoPortalPage({
           ))}
         </section>
 
-        {/* Consulta rápida sem login por número de protocolo */}
-        <section className="section-block" aria-labelledby="consulta-protocolo-heading">
-          <div className="card">
-            <h2 id="consulta-protocolo-heading" style={{ marginTop: 0 }}>
-              Consulta Rápida de Comprovante por Protocolo
-            </h2>
-            <form action="/candidato" method="get">
-              <div className="form-field">
-                <label htmlFor="campo-protocolo" className="form-label">
-                  Número do Protocolo de Inscrição
-                </label>
-                <input
-                  id="campo-protocolo"
-                  name="protocolo"
-                  type="text"
-                  defaultValue={params.protocolo || ""}
-                  autoComplete="off"
-                  className="form-input"
-                  style={{ maxWidth: "440px" }}
-                  placeholder="Ex.: INSC-PMBL-002-2026-A1B2C3D4E5"
-                />
-              </div>
-              <button type="submit" className="btn-outline-brand" style={{ cursor: "pointer" }}>
-                Verificar Situação do Protocolo
-              </button>
-            </form>
-
-            {params.protocolo ? (
-              <div style={{ marginTop: "1rem" }} role="status" aria-live="polite">
-                {protocoloConsultado ? (
-                  <div className="alert-success">
-                    <strong>Protocolo Localizado:</strong> {protocoloConsultado.protocolo} •{" "}
-                    <strong>Candidato:</strong> {protocoloConsultado.candidato_nome} (
-                    {protocoloConsultado.cpf_mascarado}) • <strong>Cargo:</strong>{" "}
-                    {protocoloConsultado.cargo_codigo} • <strong>Situação:</strong>{" "}
-                    {protocoloConsultado.status}
-                  </div>
-                ) : (
-                  <div className="alert-error">
-                    Nenhum registro encontrado para o protocolo informado.
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
-        </section>
+        {/* Consulta rápida assíncrona sem login por número de protocolo (Zero Reload) */}
+        <ConsultaProtocoloCard
+          initialProtocolo={params.protocolo || ""}
+          initialResultado={protocoloConsultado}
+        />
       </section>
     );
   }
@@ -370,11 +331,12 @@ export default async function CandidatoPortalPage({
       />
 
       {params.novo_protocolo ? (
-        <div className="alert-success" role="status" aria-live="polite">
-          <strong>Inscrição registrada com sucesso!</strong> Seu protocolo oficial auditável é{" "}
-          <code>{params.novo_protocolo}</code>. Confira abaixo os detalhes de pagamento/isenção e
-          envio documental.
-        </div>
+        <InitialSuspendedNotice
+          severity="SUCCESS"
+          title="Inscrição registrada com sucesso!"
+          message={`Seu protocolo oficial auditável é ${params.novo_protocolo}.`}
+          guidance="Confira abaixo no cartão da sua inscrição os detalhes de pagamento/isenção e o campo para anexar comprovantes ou documentos."
+        />
       ) : null}
 
       {/* Seção 1: Acompanhamento das Inscrições do Candidato */}

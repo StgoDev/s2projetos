@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { AsyncActivityBus } from "@/domain/ui/AsyncFeedbackTracker";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import {
   CertameFormPreValidator,
   CertameSaveErrorInterpreter,
@@ -135,6 +138,26 @@ export default function EditarEditalClient({
   const activeUploadRef = useRef<
     PdfUploadExecutionHandle<{ pdf_sha256: string; nome_arquivo: string; paginas: number }> | null
   >(null);
+  const activeBusTokensRef = useRef<Set<string>>(new Set());
+
+  function beginGlobalProcessing(label: string): string {
+    const token = AsyncActivityBus.begin(label);
+    activeBusTokensRef.current.add(token);
+    return token;
+  }
+
+  function endGlobalProcessing(token: string) {
+    activeBusTokensRef.current.delete(token);
+    AsyncActivityBus.end(token);
+  }
+
+  useEffect(() => {
+    const tokens = activeBusTokensRef.current;
+    return () => {
+      tokens.forEach((t) => AsyncActivityBus.end(t));
+      tokens.clear();
+    };
+  }, []);
   const [confirmacaoPendente, setConfirmacaoPendente] =
     useState<DeletionConfirmationRequest | null>(null);
 
@@ -194,6 +217,7 @@ export default function EditarEditalClient({
     setMsgErro("");
     setMsgInfo("");
 
+    const procToken = beginGlobalProcessing(`Substituindo PDF "${file.name}"...`);
     const client = new PdfUploadClient();
     const handle = client.uploadAndAnalyze<{
       pdf_sha256: string;
@@ -216,6 +240,7 @@ export default function EditarEditalClient({
     } catch {
       // O diagnóstico detalhado já é exibido no PdfUploadStatusBar inline
     } finally {
+      endGlobalProcessing(procToken);
       activeUploadRef.current = null;
     }
   }
@@ -306,10 +331,12 @@ export default function EditarEditalClient({
     );
   }
 
+  const [saveNoticeDismissed, setSaveNoticeDismissed] = useState(false);
+
   function focarBarraDeSalvamento() {
-    requestAnimationFrame(() => {
-      saveFeedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
+    // Mantém a posição exata da tela onde o usuário clicou (sem scroll automático);
+    // o aviso aparece suspenso na viewport via SuspendedNotice.
+    setSaveNoticeDismissed(false);
   }
 
   function pularParaCampoComErro(elementId: string) {
@@ -368,6 +395,8 @@ export default function EditarEditalClient({
 
     setOcupado(true);
     setSaveState(CertameSaveProgressState.persistingCertame(cargos.length, etapas.length));
+    const saveProcToken = beginGlobalProcessing("Salvando alterações do edital...");
+    let redirecting = false;
     try {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
@@ -431,6 +460,7 @@ export default function EditarEditalClient({
         return;
       }
 
+      redirecting = true;
       setSaveState(CertameSaveProgressState.redirecting(certame.codigo));
       router.push(`/gestao/editais?editado=${encodeURIComponent(certame.codigo)}`);
       router.refresh();
@@ -440,6 +470,9 @@ export default function EditarEditalClient({
       setSaveState(CertameSaveProgressState.failed(netFail));
       focarBarraDeSalvamento();
     } finally {
+      if (!redirecting) {
+        endGlobalProcessing(saveProcToken);
+      }
       setOcupado(false);
     }
   }
@@ -457,17 +490,46 @@ export default function EditarEditalClient({
         onConfirmed={() => setConfirmacaoPendente(null)}
       />
 
-      {msgErro ? (
-        <div className="alert-error" role="alert">
-          {msgErro}
-        </div>
-      ) : null}
-
-      {msgInfo ? (
-        <div className="alert-success" role="status">
-          {msgInfo}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={
+          saveState.phase === "FAILED" && saveState.failure && !saveNoticeDismissed
+            ? SystemNotice.error(saveState.failure.detail, {
+                title: `Não foi possível salvar a edição: ${saveState.headline}`,
+                guidance: saveState.failure.hint,
+                targetFieldLabel: saveState.failure.targetFieldLabel,
+                secondaryAction: saveState.failure.targetElementId
+                  ? {
+                      label: "↑ Ir Direto para o Campo com Erro",
+                      onClick: () => pularParaCampoComErro(saveState.failure!.targetElementId!),
+                    }
+                  : saveState.failure.httpStatus === 401
+                    ? {
+                        label: "Renovar Sessão em Nova Aba",
+                        href: "/gestao/login",
+                        externalNewTab: true,
+                      }
+                    : undefined,
+              })
+            : SystemNotice.fromErrorOrSuccess({
+                error: msgErro,
+                success: msgInfo,
+                errorOptions: {
+                  title: "Não foi possível atualizar o edital",
+                },
+                successOptions: {
+                  title: "Documento do edital atualizado",
+                },
+              })
+        }
+        onDismiss={() => {
+          if (saveState.phase === "FAILED") {
+            setSaveNoticeDismissed(true);
+            setSaveState(CertameSaveProgressState.idle());
+          }
+          setMsgErro("");
+          setMsgInfo("");
+        }}
+      />
 
       {!ehRascunho ? (
         <div

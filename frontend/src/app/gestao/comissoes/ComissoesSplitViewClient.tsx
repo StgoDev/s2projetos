@@ -3,6 +3,8 @@
 import { useState } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface DocItem {
@@ -113,16 +115,22 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
     <div>
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      {msg ? (
-        <div className="alert-success" role="status">
-          {msg}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: msg,
+          errorOptions: {
+            title: "Não foi possível concluir o ato da comissão",
+          },
+          successOptions: {
+            title: "Registro auditado pela comissão",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMsg("");
+        }}
+      />
 
       <div className="split-view-grid">
         {/* Coluna Esquerda: Fila + Visualizador Privado Temporário (<= 120s) */}

@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import InlineSpinner from "@/components/InlineSpinner";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { AsyncActivityBus } from "@/domain/ui/AsyncFeedbackTracker";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import {
   CertameFormPreValidator,
   CertameSaveErrorInterpreter,
@@ -165,6 +168,26 @@ export default function NovoEditalWizardClient({
   );
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const activeUploadRef = useRef<PdfUploadExecutionHandle<AnalisePdfResponse> | null>(null);
+  const activeBusTokensRef = useRef<Set<string>>(new Set());
+
+  function beginGlobalProcessing(label: string): string {
+    const token = AsyncActivityBus.begin(label);
+    activeBusTokensRef.current.add(token);
+    return token;
+  }
+
+  function endGlobalProcessing(token: string) {
+    activeBusTokensRef.current.delete(token);
+    AsyncActivityBus.end(token);
+  }
+
+  useEffect(() => {
+    const tokens = activeBusTokensRef.current;
+    return () => {
+      tokens.forEach((t) => AsyncActivityBus.end(t));
+      tokens.clear();
+    };
+  }, []);
   const [confirmacaoPendente, setConfirmacaoPendente] =
     useState<DeletionConfirmationRequest | null>(null);
 
@@ -228,6 +251,7 @@ export default function NovoEditalWizardClient({
     setMsgErro("");
     setMsgSucesso("");
 
+    const procToken = beginGlobalProcessing(`Analisando PDF "${file.name}"...`);
     const client = new PdfUploadClient();
     const handle = client.uploadAndAnalyze<AnalisePdfResponse>(file, (nextState) => {
       setUploadPdfState(nextState);
@@ -308,6 +332,7 @@ export default function NovoEditalWizardClient({
     } catch {
       // O diagnóstico detalhado já está visível no PdfUploadStatusBar logo abaixo do botão de upload
     } finally {
+      endGlobalProcessing(procToken);
       activeUploadRef.current = null;
     }
   }
@@ -329,6 +354,7 @@ export default function NovoEditalWizardClient({
     setMsgSucesso("");
     setOcupado(true);
     setCadastrandoOrgao(true);
+    const procToken = beginGlobalProcessing("Cadastrando órgão contratante...");
     try {
       const resp = await fetch("/api/gestao/proxy/editais/orgaos", {
         method: "POST",
@@ -353,6 +379,7 @@ export default function NovoEditalWizardClient({
       setMsgSucesso(`Órgão contratante ${data.sigla} (${data.nome}) cadastrado e selecionado!`);
       router.refresh();
     } finally {
+      endGlobalProcessing(procToken);
       setOcupado(false);
       setCadastrandoOrgao(false);
     }
@@ -430,10 +457,12 @@ export default function NovoEditalWizardClient({
     );
   }
 
+  const [saveNoticeDismissed, setSaveNoticeDismissed] = useState(false);
+
   function focarBarraDeSalvamento() {
-    requestAnimationFrame(() => {
-      saveFeedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
+    // Mantém a posição exata da tela onde o usuário clicou (sem scroll automático);
+    // o aviso aparece suspenso na viewport via SuspendedNotice.
+    setSaveNoticeDismissed(false);
   }
 
   function pularParaCampoComErro(elementId: string) {
@@ -494,6 +523,8 @@ export default function NovoEditalWizardClient({
     }
 
     setOcupado(true);
+    const saveProcToken = beginGlobalProcessing("Salvando rascunho do edital...");
+    let redirecting = false;
     try {
       let orgaoIdEfetivo = orgaoId;
 
@@ -583,6 +614,7 @@ export default function NovoEditalWizardClient({
       }
 
       const data = JSON.parse(rawText) as { codigo: string };
+      redirecting = true;
       setSaveState(CertameSaveProgressState.redirecting(data.codigo));
       setMsgSucesso(`Rascunho ${data.codigo} gravado com sucesso! Redirecionando para a lista...`);
 
@@ -594,6 +626,9 @@ export default function NovoEditalWizardClient({
       setSaveState(CertameSaveProgressState.failed(netFail));
       focarBarraDeSalvamento();
     } finally {
+      if (!redirecting) {
+        endGlobalProcessing(saveProcToken);
+      }
       setOcupado(false);
       setCadastrandoOrgao(false);
     }
@@ -612,17 +647,51 @@ export default function NovoEditalWizardClient({
         onConfirmed={() => setConfirmacaoPendente(null)}
       />
 
-      {msgErro ? (
-        <div className="alert-error" role="alert">
-          {msgErro}
-        </div>
-      ) : null}
-
-      {msgSucesso ? (
-        <div className="alert-success" role="status">
-          {msgSucesso}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={
+          saveState.phase === "FAILED" && saveState.failure && !saveNoticeDismissed
+            ? SystemNotice.error(saveState.failure.detail, {
+                title: `Não foi possível salvar: ${saveState.headline}`,
+                guidance: saveState.failure.hint,
+                targetFieldLabel: saveState.failure.targetFieldLabel,
+                secondaryAction: saveState.failure.targetElementId
+                  ? {
+                      label: "↑ Ir Direto para o Campo com Erro",
+                      onClick: () => pularParaCampoComErro(saveState.failure!.targetElementId!),
+                    }
+                  : saveState.failure.httpStatus === 401
+                    ? {
+                        label: "Renovar Sessão em Nova Aba",
+                        href: "/gestao/login",
+                        externalNewTab: true,
+                      }
+                    : saveState.failure.httpStatus === 409
+                      ? {
+                          label: "Abrir Lista de Editais Cadastrados",
+                          href: "/gestao/editais",
+                        }
+                      : undefined,
+              })
+            : SystemNotice.fromErrorOrSuccess({
+                error: msgErro,
+                success: msgSucesso,
+                errorOptions: {
+                  title: "Não foi possível concluir a operação no edital",
+                },
+                successOptions: {
+                  title: "Etapa concluída com sucesso",
+                },
+              })
+        }
+        onDismiss={() => {
+          if (saveState.phase === "FAILED") {
+            setSaveNoticeDismissed(true);
+            setSaveState(CertameSaveProgressState.idle());
+          }
+          setMsgErro("");
+          setMsgSucesso("");
+        }}
+      />
 
       {/* Passo 1 — Upload do PDF do Órgão */}
       <div

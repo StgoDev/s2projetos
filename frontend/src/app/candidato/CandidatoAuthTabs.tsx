@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CandidatoAuthTabsProps {
@@ -219,11 +221,32 @@ export default function CandidatoAuthTabs({ inscreverSlug }: CandidatoAuthTabsPr
 
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={
+          erro
+            ? SystemNotice.error(erro, {
+                title:
+                  aba === "login"
+                    ? "Não foi possível entrar na Área do Candidato"
+                    : "Verifique os dados do seu cadastro",
+                secondaryAction:
+                  aba === "cadastro" &&
+                  /(cpf|e-mail|email).*(já cadastrad|ja cadastrad|já existe)/i.test(erro)
+                    ? {
+                        label: "Ir para Aba Já Tenho Cadastro (Entrar)",
+                        onClick: () => {
+                          if (!identificador && cpf) {
+                            setIdentificador(cpf);
+                          }
+                          setAba("login");
+                        },
+                      }
+                    : undefined,
+              })
+            : null
+        }
+        onDismiss={() => setErro("")}
+      />
 
       {aba === "login" ? (
         <form

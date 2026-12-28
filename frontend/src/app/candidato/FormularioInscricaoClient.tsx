@@ -5,6 +5,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CargoOption {
@@ -140,11 +142,22 @@ export default function FormularioInscricaoClient({
         <code>{cpfMascarado}</code>
       </p>
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={
+          erro
+            ? SystemNotice.error(erro, {
+                title: "Não foi possível concluir sua inscrição",
+                secondaryAction: /(já possui inscrição|já inscrito)/i.test(erro)
+                  ? {
+                      label: "Ver Minhas Inscrições",
+                      href: "/candidato#minhas-inscricoes",
+                    }
+                  : undefined,
+              })
+            : null
+        }
+        onDismiss={() => setErro("")}
+      />
 
       <div className="form-grid-12" style={{ marginBottom: "1.25rem" }}>
         <div className="form-field col-12">

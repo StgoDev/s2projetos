@@ -24,8 +24,8 @@ Atuar como linha independente de verificação de segurança, integridade concor
 3. **Injeção, Concorrência e Idempotência Financeira:**
    - Procurar SQL bruto (`raw()`, `extra()`, interpolação de strings), desserialização insegura e SSRF.
    - Simular entregas simultâneas/duplicadas de webhooks PIX/Boleto e cliques duplos de submissão de recurso no último segundo do prazo (`race conditions` sem `select_for_update()` ou `IdempotencyLedger`).
-4. **Auditoria da Cobertura de Testes Críticos:**
-   - Inspecionar se existem testes cobrindo: (a) Estatuto da Pessoa Idosa + cascata completa de desempate; (b) concorrência concomitante e remanejamento de cotas; (c) bordas exatas de janela temporal em `America/Sao_Paulo` (`start - 1ms`, `start`, `end`, `end + 1ms`); (d) imutabilidade `AuditLogEntry` e proibição de *hard delete*.
+4. **Auditoria da Cobertura de Testes Críticos e Conformidade UX Crítica (Regras 05 e 06):**
+   - Inspecionar se existem testes cobrindo: (a) Estatuto da Pessoa Idosa + cascata completa de desempate; (b) concorrência concomitante e remanejamento de cotas; (c) bordas exatas de janela temporal em `America/Sao_Paulo` (`start - 1ms`, `start`, `end`, `end + 1ms`); (d) imutabilidade `AuditLogEntry` e proibição de *hard delete*; (e) presença obrigatória de confirmação explícita em ações destrutivas (`ConfirmActionModal`), ausência de formulários síncronos com reload (`<form action=...>`) e cobertura global de `AsyncActivityBus` + `SuspendedNotice`.
 
 ## Formato do Relatório de Auditoria
 Classifique cada achado por severidade (`CRÍTICA`, `ALTA`, `MÉDIA`, `BAIXA`), informando:

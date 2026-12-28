@@ -4,6 +4,8 @@ import { useState } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CargoRef {
@@ -135,16 +137,22 @@ export default function CorrecaoCegaClient({ cargos, itens, roles }: Props) {
     <div>
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      {msg ? (
-        <div className="alert-success" role="status">
-          {msg}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: msg,
+          errorOptions: {
+            title: "Operação bloqueada na Correção às Cegas",
+          },
+          successOptions: {
+            title: "Ato registrado na Correção às Cegas",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMsg("");
+        }}
+      />
 
       <div className="card">
         <h2 style={{ marginTop: 0 }}>Custódia de Malotes por Cargo</h2>

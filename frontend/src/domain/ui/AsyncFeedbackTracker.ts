@@ -10,6 +10,54 @@
 export type AsyncOperationPhase = "IDLE" | "EXECUTING" | "REFRESHING_VIEW";
 
 export const LONG_RUNNING_THRESHOLD_MS = 2500;
+export const MIN_PROCESSING_VISUAL_MS = 280;
+
+/**
+ * Barramento global observável (compatível com `useSyncExternalStore`) para exibir
+ * automaticamente a Tela Global de Processando (`NavigationFeedbackBar`) durante
+ * qualquer ação assíncrona em execução na plataforma.
+ */
+export class AsyncActivityBus {
+  private static readonly activeTokens = new Map<string, string>();
+  private static readonly listeners = new Set<() => void>();
+  private static sequence = 0;
+
+  public static begin(label = "Processando solicitação..."): string {
+    AsyncActivityBus.sequence += 1;
+    const token = `async-op-${AsyncActivityBus.sequence}`;
+    AsyncActivityBus.activeTokens.set(token, label);
+    AsyncActivityBus.emit();
+    return token;
+  }
+
+  public static end(token: string | null | undefined): void {
+    if (!token) return;
+    if (AsyncActivityBus.activeTokens.delete(token)) {
+      AsyncActivityBus.emit();
+    }
+  }
+
+  public static subscribe(listener: () => void): () => void {
+    AsyncActivityBus.listeners.add(listener);
+    return () => {
+      AsyncActivityBus.listeners.delete(listener);
+    };
+  }
+
+  public static getActiveCount(): number {
+    return AsyncActivityBus.activeTokens.size;
+  }
+
+  public static getServerSnapshot(): number {
+    return 0;
+  }
+
+  private static emit(): void {
+    for (const listener of AsyncActivityBus.listeners) {
+      listener();
+    }
+  }
+}
 
 export class AsyncOperationState {
   public readonly phase: AsyncOperationPhase;

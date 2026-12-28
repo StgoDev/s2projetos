@@ -26,10 +26,13 @@ test("Núcleo OOP AsyncFeedbackTracker e componentes acessíveis AsyncActionButt
   );
 
   assert.match(tracker, /export class AsyncOperationState/);
+  assert.match(tracker, /export class AsyncActivityBus/);
   assert.match(tracker, /export class InternalLinkClassifier/);
   assert.match(btn, /aria-busy=\{loading\}/);
   assert.match(bar, /role="status"/);
   assert.match(bar, /aria-live="polite"/);
+  assert.match(navBar, /useSyncExternalStore/);
+  assert.match(navBar, /AsyncActivityBus\.subscribe/);
   assert.match(navBar, /role="progressbar"/);
   assert.match(navBar, /center-nav-loader-backdrop/);
   assert.match(navBar, /center-nav-spinner/);
@@ -79,10 +82,13 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
   );
   assert.match(hookContent, /useTransition/);
   assert.match(hookContent, /REFRESHING_VIEW/);
+  assert.match(hookContent, /AsyncActivityBus\.begin/);
+  assert.match(hookContent, /AsyncActivityBus\.end/);
 
   const interactiveModules = [
     "../src/app/candidato/CandidatoAuthTabs.tsx",
     "../src/app/candidato/CandidatoLogoutButton.tsx",
+    "../src/app/candidato/ConsultaProtocoloCard.tsx",
     "../src/app/candidato/FormularioInscricaoClient.tsx",
     "../src/app/candidato/DocumentoUploadBox.tsx",
     "../src/app/candidato/VerificacaoCandidatoCard.tsx",
@@ -100,4 +106,55 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
     const content = fs.readFileSync(path.resolve(import.meta.dirname, rel), "utf-8");
     assert.match(content, /useAsyncAction/, `Módulo ${rel} deve usar useAsyncAction`);
   }
+
+  // Wizards de criação/edição de edital também acionam AsyncActivityBus na tela global de processando
+  for (const wizRel of [
+    "../src/app/gestao/editais/novo/NovoEditalWizardClient.tsx",
+    "../src/app/gestao/editais/[codigo]/editar/EditarEditalClient.tsx",
+  ]) {
+    const wizContent = fs.readFileSync(path.resolve(import.meta.dirname, wizRel), "utf-8");
+    assert.match(wizContent, /AsyncActivityBus\.begin/);
+  }
+});
+
+function collectTsxFiles(dir) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectTsxFiles(full));
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+test("Regra 06: Proibição absoluta de formulários HTML síncronos (<form action=... method=get|post>) com reload de página", () => {
+  const appRoot = path.resolve(import.meta.dirname, "../src/app");
+  const allFiles = collectTsxFiles(appRoot);
+
+  for (const filePath of allFiles) {
+    const content = fs.readFileSync(filePath, "utf-8");
+    assert.doesNotMatch(
+      content,
+      /<form\b[^>]*\baction\s*=/i,
+      `Formulário HTML síncrono com reload proibido encontrado em ${filePath}`
+    );
+    assert.doesNotMatch(
+      content,
+      /<form\b[^>]*\bmethod\s*=\s*["'](get|post)["']/i,
+      `Formulário HTML síncrono method=get|post proibido encontrado em ${filePath}`
+    );
+  }
+
+  const bffProtocolo = fs.readFileSync(
+    path.resolve(
+      import.meta.dirname,
+      "../src/app/api/candidato/protocolo/[protocolo]/route.ts"
+    ),
+    "utf-8"
+  );
+  assert.match(bffProtocolo, /private, no-store, max-age=0/);
 });

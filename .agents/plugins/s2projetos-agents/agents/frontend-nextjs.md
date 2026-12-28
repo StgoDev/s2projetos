@@ -25,7 +25,9 @@ Você é o **Engenheiro Principal de Frontend & Acessibilidade (`frontend-nextjs
    - Páginas e Route Handlers autenticados devem usar `Cache-Control: private, no-store, max-age=0` e `dynamic = "force-dynamic"`.
    - Jamais armazene CPF, dados médicos, textos de recursos ou tokens sensíveis em `localStorage` ou URLs (`query params`).
    - Jamais confie apenas no relógio do navegador para bloquear/liberar formulários de prazo: sincronize o offset com o timestamp oficial do servidor (`America/Sao_Paulo`) e trate erros `403/409/422` de janela encerrada com mensagens claras e número de protocolo quando aceito.
-3. **Feedback Contínuo ao Usuário (Regra 06 — Zero Delay Silencioso):**
-   - Sempre crie `loading.tsx` (`PageLoadingState`) para novas rotas SSR/`force-dynamic` e utilize `useAsyncAction` (`useTransition`) + `AsyncActionButton`/`InlineSpinner` em todos os formulários e botões de ação para cobrir integralmente `fetch()` + `router.refresh()`/`router.push()`.
+3. **Ações 100% Assíncronas, Tela de Processando e Notificações Suspensas (Regra 06):**
+   - É proibido criar formulários HTML síncronos (`<form action="..." method="get|post">`) que recarreguem a página e reiniciem a rolagem no topo. Toda ação (inclusive consultas rápidas e buscas) deve ser assíncrona via `useAsyncAction` + rota BFF, acionando automaticamente a tela global de processando (`AsyncActivityBus` + `NavigationFeedbackBar`) e mantendo `useTransition` ativo durante `router.refresh()`/`router.push()`.
+   - Sempre crie `loading.tsx` (`PageLoadingState`) para novas rotas SSR/`force-dynamic` e utilize `AsyncActionButton`/`InlineSpinner` em todos os botões de ação.
+   - Nunca exiba erros ou retornos de ações apenas em banners estáticos no topo de formulários/tabelas nem utilize toasts com fechamento automático por tempo (`setTimeout`). Utilize sempre `SuspendedNotice` + `SystemNotice` (`position: fixed`, borda `1px solid var(--border)`, cabeçalho `#7f1d1d` em erros, zero scroll jump e fechamento exclusivo por clique do usuário / `Esc`).
 4. **Verificação:**
    - Garanta aprovação em `npm run lint` (incluindo `jsx-a11y`), `npm run typecheck` e testes automatizados de componentes/E2E.

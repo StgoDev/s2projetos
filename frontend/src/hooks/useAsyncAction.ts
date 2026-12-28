@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
+  AsyncActivityBus,
   AsyncOperationState,
   LONG_RUNNING_THRESHOLD_MS,
+  MIN_PROCESSING_VISUAL_MS,
 } from "@/domain/ui/AsyncFeedbackTracker";
 
 export interface RunAsyncActionOptions {
@@ -14,19 +16,36 @@ export interface RunAsyncActionOptions {
 
 /**
  * Hook padronizado da plataforma s2projetos.com.br (Regra 06):
- * Mantém o feedback visual ativo desde o clique inicial no botão, passando pela requisição
- * ao backend Python, até a conclusão real de `router.refresh()` ou `router.push()` via `useTransition`.
+ * - Aciona automaticamente a Tela Global de Processando (`AsyncActivityBus` + `NavigationFeedbackBar`);
+ * - Garante presença visual mínima fluida (`MIN_PROCESSING_VISUAL_MS`) sem flicker de 1 frame;
+ * - Mantém o estado ativo até a conclusão real de `router.refresh()` ou `router.push()` via `useTransition`.
  */
 export function useAsyncAction() {
   const router = useRouter();
   const [isPendingTransition, startTransition] = useTransition();
   const [opState, setOpState] = useState<AsyncOperationState>(() => AsyncOperationState.idle());
   const pendingKeyRef = useRef<{ key: string; label: string } | null>(null);
+  const activeBusTokenRef = useRef<string | null>(null);
 
-  // Quando a transição RSC (`router.refresh` / `router.push`) conclui, limpa automaticamente o estado
+  function releaseBusToken() {
+    if (activeBusTokenRef.current) {
+      AsyncActivityBus.end(activeBusTokenRef.current);
+      activeBusTokenRef.current = null;
+    }
+  }
+
+  // Limpeza garantida ao desmontar o componente (ex.: após navegação concluída)
+  useEffect(() => {
+    return () => {
+      releaseBusToken();
+    };
+  }, []);
+
+  // Quando a transição RSC (`router.refresh` / `router.push`) conclui, libera a tela de processando
   useEffect(() => {
     if (!isPendingTransition && opState.phase === "REFRESHING_VIEW") {
       pendingKeyRef.current = null;
+      releaseBusToken();
       setOpState(AsyncOperationState.idle());
     }
   }, [isPendingTransition, opState.phase]);
@@ -46,6 +65,11 @@ export function useAsyncAction() {
     work: () => Promise<boolean | { ok: boolean; redirectTo?: string }>,
     options: RunAsyncActionOptions = {}
   ): Promise<void> {
+    releaseBusToken();
+    const busToken = AsyncActivityBus.begin(label);
+    activeBusTokenRef.current = busToken;
+    const startedAt = Date.now();
+
     pendingKeyRef.current = { key: actionKey, label };
     setOpState(AsyncOperationState.executing(actionKey, label));
 
@@ -66,8 +90,16 @@ export function useAsyncAction() {
       succeeded = false;
     }
 
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < MIN_PROCESSING_VISUAL_MS) {
+      await new Promise<void>((resolve) =>
+        window.setTimeout(resolve, MIN_PROCESSING_VISUAL_MS - elapsed)
+      );
+    }
+
     if (!succeeded) {
       pendingKeyRef.current = null;
+      releaseBusToken();
       setOpState(AsyncOperationState.idle());
       return;
     }
@@ -94,6 +126,7 @@ export function useAsyncAction() {
     }
 
     pendingKeyRef.current = null;
+    releaseBusToken();
     setOpState(AsyncOperationState.idle());
   }
 

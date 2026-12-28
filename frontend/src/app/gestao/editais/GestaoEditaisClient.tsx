@@ -5,6 +5,8 @@ import { useState } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface CertameItem {
@@ -161,27 +163,28 @@ export default function GestaoEditaisClient({
     <div>
       <ProcessingNoticeBar state={opState} />
 
-      {msgErro ? (
-        <div className="alert-error" role="alert">
-          {msgErro}
-        </div>
-      ) : null}
-
-      {msgSucesso ? (
-        <div className="alert-success" role="status">
-          <div>{msgSucesso}</div>
-          {codigoRecemEditado ? (
-            <div style={{ marginTop: "0.55rem" }}>
-              <Link
-                href={`/gestao/editais/${encodeURIComponent(codigoRecemEditado)}/historico`}
-                className="btn-outline-brand"
-              >
-                Abrir Histórico Antes / Depois ({codigoRecemEditado})
-              </Link>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: msgErro,
+          success: msgSucesso,
+          errorOptions: {
+            title: "Operação bloqueada nas regras do certame",
+          },
+          successOptions: {
+            title: "Atualização registrada no certame",
+            secondaryAction: codigoRecemEditado
+              ? {
+                  label: `Abrir Histórico Antes / Depois (${codigoRecemEditado})`,
+                  href: `/gestao/editais/${encodeURIComponent(codigoRecemEditado)}/historico`,
+                }
+              : undefined,
+          },
+        })}
+        onDismiss={() => {
+          setMsgErro("");
+          setMsgSucesso("");
+        }}
+      />
 
       {/* Resumo Rápido da Carteira de Editais */}
       <div className="kpi-grid" aria-label="Resumo dos editais cadastrados">

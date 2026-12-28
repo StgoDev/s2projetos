@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { InitialSuspendedNotice } from "@/components/SuspendedNotice";
 import { hasAnyStaffRole, requireStaffSession } from "@/lib/gestao-auth";
 
 export const dynamic = "force-dynamic";
@@ -32,10 +33,12 @@ export default async function GestaoInternaPage({
       </div>
 
       {params.acesso_restrito ? (
-        <div className="alert-error" role="alert">
-          Segregação de Funções (RBAC): seu perfil atual ({operador.roles.join(", ")}) não possui
-          permissão para acessar o módulo solicitado.
-        </div>
+        <InitialSuspendedNotice
+          severity="ERROR"
+          title="Acesso bloqueado por Segregação de Funções (RBAC)"
+          message={`Seu perfil atual (${operador.roles.join(", ")}) não possui permissão para acessar o módulo solicitado.`}
+          guidance="Utilize apenas os módulos habilitados no seu painel ou solicite a atuação do operador responsável pela respectiva alçada."
+        />
       ) : null}
 
       <div className="kpi-grid" aria-label="Indicadores em tempo real">

@@ -5,7 +5,9 @@ import type { ChangeEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import InlineSpinner from "@/components/InlineSpinner";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
 import { DeletionConfirmationRequest } from "@/domain/editais/DeletionConfirmation";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface VerificacaoCandidatoCardProps {
@@ -197,21 +199,22 @@ export default function VerificacaoCandidatoCard({
         <ProcessingNoticeBar state={opState} />
       </div>
 
-      {msgErro ? (
-        <div className="alert-error" role="alert" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
-          {msgErro}
-        </div>
-      ) : null}
-
-      {msgSucesso ? (
-        <div
-          className="alert-success"
-          role="status"
-          style={{ marginTop: "0.85rem", marginBottom: 0 }}
-        >
-          {msgSucesso}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: msgErro,
+          success: msgSucesso,
+          errorOptions: {
+            title: "Não foi possível atualizar sua verificação cadastral",
+          },
+          successOptions: {
+            title: "Verificação cadastral atualizada",
+          },
+        })}
+        onDismiss={() => {
+          setMsgErro("");
+          setMsgSucesso("");
+        }}
+      />
 
       {expandido ? (
         <div style={{ marginTop: "1rem" }}>

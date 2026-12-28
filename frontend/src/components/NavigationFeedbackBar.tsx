@@ -1,8 +1,11 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { InternalLinkClassifier } from "@/domain/ui/AsyncFeedbackTracker";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  AsyncActivityBus,
+  InternalLinkClassifier,
+} from "@/domain/ui/AsyncFeedbackTracker";
 
 function NavigationFeedbackTrackerInner() {
   const pathname = usePathname() || "/";
@@ -10,12 +13,18 @@ function NavigationFeedbackTrackerInner() {
   const searchKey = searchParams?.toString() || "";
   const [navigating, setNavigating] = useState(false);
 
-  // Encerra imediatamente o indicador assim que a nova rota/query termina de montar
+  const activeAsyncActions = useSyncExternalStore(
+    AsyncActivityBus.subscribe,
+    AsyncActivityBus.getActiveCount,
+    AsyncActivityBus.getServerSnapshot
+  );
+
+  // Encerra imediatamente o indicador de rota assim que a nova rota/query termina de montar
   useEffect(() => {
     setNavigating(false);
   }, [pathname, searchKey]);
 
-  // Fallback de segurança para nunca manter o indicador preso caso uma navegação seja abortada
+  // Fallback de segurança para nunca manter o indicador de navegação preso caso uma rota seja abortada
   useEffect(() => {
     if (!navigating) return;
     const safetyTimer = window.setTimeout(() => setNavigating(false), 12_000);
@@ -52,7 +61,9 @@ function NavigationFeedbackTrackerInner() {
     return () => document.removeEventListener("click", handleDocumentClick, true);
   }, []);
 
-  if (!navigating) {
+  const isProcessing = navigating || activeAsyncActions > 0;
+
+  if (!isProcessing) {
     return null;
   }
 
@@ -61,7 +72,11 @@ function NavigationFeedbackTrackerInner() {
       <div
         className="top-nav-progress"
         role="progressbar"
-        aria-label="Carregando próxima página"
+        aria-label={
+          activeAsyncActions > 0
+            ? "Processando solicitação no servidor"
+            : "Carregando próxima página"
+        }
         aria-valuemin={0}
         aria-valuemax={100}
       >
@@ -72,7 +87,9 @@ function NavigationFeedbackTrackerInner() {
         className="center-nav-loader-backdrop"
         role="status"
         aria-live="polite"
-        aria-label="Carregando página"
+        aria-label={
+          activeAsyncActions > 0 ? "Processando solicitação" : "Carregando página"
+        }
       >
         <div className="center-nav-loader-badge">
           <span className="center-nav-spinner" aria-hidden="true" />

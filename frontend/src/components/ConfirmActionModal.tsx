@@ -18,7 +18,7 @@ export default function ConfirmActionModal({
 
   useEffect(() => {
     if (!request) return;
-    cancelBtnRef.current?.focus();
+    cancelBtnRef.current?.focus({ preventScroll: true });
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {

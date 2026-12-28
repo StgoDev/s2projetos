@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface SnapshotElegivel {
@@ -203,16 +205,22 @@ export default function GestaoConvocacaoAuditoriaClient({
     <div>
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      {msg ? (
-        <div className="alert-success" role="status">
-          {msg}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: msg,
+          errorOptions: {
+            title: "Alerta na Convocação RH / Trilha de Auditoria",
+          },
+          successOptions: {
+            title: "Operação concluída e verificada",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMsg("");
+        }}
+      />
 
       {/* Abertura de Lote de Convocação RH */}
       {ehRh ? (

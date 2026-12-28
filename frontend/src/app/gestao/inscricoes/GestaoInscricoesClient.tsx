@@ -4,6 +4,8 @@ import { useState } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface InscricaoRow {
@@ -294,16 +296,22 @@ export default function GestaoInscricoesClient({
 
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
-      {msg ? (
-        <div className="alert-success" role="status">
-          {msg}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={SystemNotice.fromErrorOrSuccess({
+          error: erro,
+          success: msg,
+          errorOptions: {
+            title: "Não foi possível concluir a operação financeira/inscrição",
+          },
+          successOptions: {
+            title: "Ato de inscrição / financeiro registrado",
+          },
+        })}
+        onDismiss={() => {
+          setErro("");
+          setMsg("");
+        }}
+      />
 
       {/* Fila Prioritária: Conferência de Comprovantes de Pagamento Enviados pelos Candidatos */}
       <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>

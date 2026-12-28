@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
+import SuspendedNotice from "@/components/SuspendedNotice";
+import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 interface StaffLoginFormProps {
@@ -56,11 +58,16 @@ export default function StaffLoginForm({ isDev }: StaffLoginFormProps) {
 
       <ProcessingNoticeBar state={opState} />
 
-      {erro ? (
-        <div className="alert-error" role="alert">
-          {erro}
-        </div>
-      ) : null}
+      <SuspendedNotice
+        notice={
+          erro
+            ? SystemNotice.error(erro, {
+                title: "Falha no acesso à Gestão Interna",
+              })
+            : null
+        }
+        onDismiss={() => setErro("")}
+      />
 
       <form onSubmit={handleSubmit} aria-labelledby="staff-login-heading">
         <div className="form-grid-12">
