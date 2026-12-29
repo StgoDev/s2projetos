@@ -111,6 +111,7 @@ class MinhaInscricaoOut(Schema):
     taxa_inscricao: Decimal
     modalidade_solicitada: str
     status: str
+    edital_visivel_externamente: bool = True
     comprovante_pagamento_enviado: bool = False
     isencao_status: str
     exige_titulos_na_inscricao: bool
@@ -230,6 +231,7 @@ def _serialize_inscricao(insc: Inscricao) -> MinhaInscricaoOut:
         taxa_inscricao=insc.cargo.taxa_inscricao,
         modalidade_solicitada=insc.modalidade_solicitada,
         status=insc.status,
+        edital_visivel_externamente=bool(insc.certame.visivel_externamente),
         comprovante_pagamento_enviado=tem_comp_pagamento,
         isencao_status=isencao_status,
         exige_titulos_na_inscricao=insc.certame.exige_titulos_na_inscricao,
@@ -417,7 +419,11 @@ def autenticar_candidato(request: HttpRequest, payload: CandidatoLoginIn):
 def listar_editais_com_inscricoes_abertas(request: HttpRequest):
     certames = (
         Certame.objects.select_related("orgao")
-        .filter(status=CertameStatus.INSCRICOES_ABERTAS, archived_at__isnull=True)
+        .filter(
+            status=CertameStatus.INSCRICOES_ABERTAS,
+            visivel_externamente=True,
+            archived_at__isnull=True,
+        )
         .order_by("-publicado_em", "-created_at")
     )
     saida: list[EditalAbertoCandidatoOut] = []
@@ -622,6 +628,11 @@ def criar_inscricao_do_candidato(request: HttpRequest, payload: NovaInscricaoIn)
         slug=payload.certame_slug,
         archived_at__isnull=True,
     )
+    if not certame.visivel_externamente:
+        raise HttpError(
+            422,
+            "Este edital encontra-se temporariamente indisponível para novas inscrições.",
+        )
     cargo = get_object_or_404(
         Cargo,
         certame=certame,

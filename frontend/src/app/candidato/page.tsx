@@ -61,6 +61,7 @@ interface MinhaInscricao {
   taxa_inscricao: string;
   modalidade_solicitada: string;
   status: string;
+  edital_visivel_externamente?: boolean;
   comprovante_pagamento_enviado?: boolean;
   isencao_status: string;
   exige_titulos_na_inscricao: boolean;
@@ -500,9 +501,15 @@ export default async function CandidatoPortalPage({
               />
 
               <div className="edital-actions">
-                <Link href={`/editais/${insc.certame_slug}`} className="btn-outline-brand">
-                  Ver Página, Cronograma e PDF do Edital
-                </Link>
+                {insc.edital_visivel_externamente !== false ? (
+                  <Link href={`/editais/${insc.certame_slug}`} className="btn-outline-brand">
+                    Ver Página, Cronograma e PDF do Edital
+                  </Link>
+                ) : (
+                  <span className="badge-warn">
+                    Página pública do edital em atualização temporária
+                  </span>
+                )}
               </div>
             </article>
             );

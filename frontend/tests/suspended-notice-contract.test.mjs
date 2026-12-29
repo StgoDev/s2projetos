@@ -101,6 +101,7 @@ test("Todas as superfícies do Candidato e da Gestão Interna adotam SuspendedNo
     "../src/app/gestao/comissoes/ComissoesSplitViewClient.tsx",
     "../src/app/gestao/recursos/GestaoRecursosSnapshotsClient.tsx",
     "../src/app/gestao/convocacao/GestaoConvocacaoAuditoriaClient.tsx",
+    "../src/components/EditalSsrPreviewBar.tsx",
   ];
 
   for (const rel of migratedSurfaces) {

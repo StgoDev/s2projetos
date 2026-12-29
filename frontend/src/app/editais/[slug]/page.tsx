@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import EditalSsrPreviewBar from "@/components/EditalSsrPreviewBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
+import { getStaffToken } from "@/lib/gestao-auth";
 
 interface PublicCargo {
   codigo: string;
@@ -51,13 +53,23 @@ interface PublicCertameDetail {
   retificacoes: PublicRetificacao[];
 }
 
+interface StaffPreviewCertameDetail extends PublicCertameDetail {
+  visivel_externamente: boolean;
+  ocultado_motivo: string;
+  actor_id: string;
+  permite_alternar_visibilidade: boolean;
+  permite_homologar: boolean;
+}
+
 const STATUS_PUBLICO_LABELS: Record<string, string> = {
+  RASCUNHO: "Rascunho em Pré-Visualização",
   PUBLICADO: "Edital Publicado",
   INSCRICOES_ABERTAS: "Inscrições Abertas",
   EM_AVALIACAO: "Em Fase de Avaliação",
   HOMOLOGADO: "Resultado Homologado",
   EM_CONVOCACAO: "Em Convocação",
   ENCERRADO: "Certame Encerrado",
+  SUSPENSO: "Certame Suspenso",
 };
 
 function formatBrDateTime(iso: string): string {
@@ -75,16 +87,38 @@ function formatBrDateTime(iso: string): string {
   }
 }
 
-async function fetchEditalBySlug(slug: string): Promise<PublicCertameDetail | null> {
+async function fetchPublicEditalBySlug(slug: string): Promise<PublicCertameDetail | null> {
   const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
   try {
     const res = await fetch(`${baseUrl}/editais/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 30 },
+      next: { revalidate: 30, tags: ["public-editais"] },
     });
     if (!res.ok) {
       return null;
     }
     return (await res.json()) as PublicCertameDetail;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchStaffPreviewEditalBySlug(
+  slug: string,
+  staffToken: string
+): Promise<StaffPreviewCertameDetail | null> {
+  const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+  try {
+    const res = await fetch(
+      `${baseUrl}/gestao/editais/preview-ssr/${encodeURIComponent(slug)}`,
+      {
+        headers: { Authorization: `Bearer ${staffToken}` },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) {
+      return null;
+    }
+    return (await res.json()) as StaffPreviewCertameDetail;
   } catch {
     return null;
   }
@@ -96,9 +130,12 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const edital = await fetchEditalBySlug(slug);
+  const edital = await fetchPublicEditalBySlug(slug);
   if (!edital) {
-    return { title: "Edital não encontrado" };
+    return {
+      title: "Edital",
+      robots: { index: false, follow: false },
+    };
   }
   return {
     title: `${edital.titulo} (${edital.orgao_sigla})`,
@@ -108,11 +145,31 @@ export async function generateMetadata({
 
 export default async function EditalDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ preview?: string }>;
 }) {
   const { slug } = await params;
-  const edital = await fetchEditalBySlug(slug);
+  const sp = await searchParams;
+  const isPreviewRequested = sp.preview === "1";
+
+  let staffPreview: StaffPreviewCertameDetail | null = null;
+  let edital: PublicCertameDetail | null = null;
+
+  if (isPreviewRequested) {
+    const staffToken = await getStaffToken();
+    if (staffToken) {
+      staffPreview = await fetchStaffPreviewEditalBySlug(slug, staffToken);
+      edital = staffPreview;
+    }
+  }
+
+  // Visitantes externos (ou sem sessão administrativa válida) só enxergam editais liberados
+  if (!edital) {
+    edital = await fetchPublicEditalBySlug(slug);
+  }
+
   if (!edital) {
     notFound();
   }
@@ -139,16 +196,42 @@ export default async function EditalDetailPage({
   );
   const totalVagas = edital.cargos.reduce((acc, cg) => acc + cg.vagas_imediatas, 0);
 
+  // Enquanto oculto do público externo, a prévia SSR usa o stream autenticado da Gestão Interna
+  const usarPdfPreviewInterno = Boolean(
+    staffPreview && (!staffPreview.visivel_externamente || staffPreview.status === "RASCUNHO")
+  );
+  const pdfHref = usarPdfPreviewInterno
+    ? `/api/gestao/editais/pdf/${encodeURIComponent(edital.edital_pdf_sha256)}`
+    : `/api/editais/${encodeURIComponent(edital.slug)}/pdf`;
+
   return (
     <article aria-labelledby="titulo-edital-detalhe">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      {!staffPreview ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      ) : null}
 
-      <p>
-        <Link href="/editais">← Voltar para a Central de Editais</Link>
-      </p>
+      {staffPreview ? (
+        <EditalSsrPreviewBar
+          codigo={staffPreview.codigo}
+          slug={staffPreview.slug}
+          titulo={staffPreview.titulo}
+          orgaoSigla={staffPreview.orgao_sigla}
+          numeroEdital={staffPreview.numero_edital}
+          status={staffPreview.status}
+          visivelExternamente={staffPreview.visivel_externamente}
+          ocultadoMotivo={staffPreview.ocultado_motivo}
+          actorId={staffPreview.actor_id}
+          permiteAlternarVisibilidade={staffPreview.permite_alternar_visibilidade}
+          permiteHomologar={staffPreview.permite_homologar}
+        />
+      ) : (
+        <p>
+          <Link href="/editais">← Voltar para a Central de Editais</Link>
+        </p>
+      )}
 
       <header className="card">
         <p>
@@ -186,7 +269,7 @@ export default async function EditalDetailPage({
         <div className="edital-actions">
           {edital.tem_pdf_oficial ? (
             <a
-              href={`/api/editais/${encodeURIComponent(edital.slug)}/pdf`}
+              href={pdfHref}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-outline-brand"
@@ -195,7 +278,9 @@ export default async function EditalDetailPage({
             </a>
           ) : null}
 
-          {edital.status === "INSCRICOES_ABERTAS" && etapaInscricaoAberta ? (
+          {edital.status === "INSCRICOES_ABERTAS" &&
+          etapaInscricaoAberta &&
+          (!staffPreview || staffPreview.visivel_externamente) ? (
             <Link
               href={`/candidato/inscrever/${encodeURIComponent(edital.slug)}`}
               className="btn-solid-brand"

@@ -357,6 +357,12 @@ class Inscricao(SoftArchiveAuditModel):
         if cargo.certame_id != certame.pk:
             raise ValidationError("O cargo informado não pertence ao certame selecionado.")
 
+        if not getattr(certame, "visivel_externamente", True):
+            raise ValidationError(
+                "Este edital encontra-se temporariamente fora da visualização externa e não "
+                "está recebendo novas inscrições neste momento."
+            )
+
         etapa = (
             EtapaCronograma.objects.filter(
                 certame=certame,

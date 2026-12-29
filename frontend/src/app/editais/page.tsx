@@ -23,7 +23,7 @@ async function fetchAllPublicEditais(): Promise<PublicCertameSummary[]> {
   const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
   try {
     const res = await fetch(`${baseUrl}/editais/`, {
-      next: { revalidate: 30 },
+      next: { revalidate: 30, tags: ["public-editais"] },
     });
     if (!res.ok) {
       return [];

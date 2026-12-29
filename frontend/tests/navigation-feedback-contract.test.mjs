@@ -100,6 +100,7 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
     "../src/app/gestao/comissoes/ComissoesSplitViewClient.tsx",
     "../src/app/gestao/recursos/GestaoRecursosSnapshotsClient.tsx",
     "../src/app/gestao/convocacao/GestaoConvocacaoAuditoriaClient.tsx",
+    "../src/components/EditalSsrPreviewBar.tsx",
   ];
 
   for (const rel of interactiveModules) {

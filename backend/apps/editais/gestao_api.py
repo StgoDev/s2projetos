@@ -118,6 +118,10 @@ class CertameGestaoOut(Schema):
     edital_pdf_sha256: str
     tem_pdf_anexado: bool
     inscricao_aberta_agora: bool
+    visivel_externamente: bool = True
+    ocultado_motivo: str = ""
+    ocultado_em: str = ""
+    ocultado_por_id: str = ""
     elaborado_por_id: str
     ultimo_editor_id: str
     homologado_por_id: str
@@ -301,6 +305,71 @@ class TransicaoCertameIn(Schema):
     motivo: str = ""
 
 
+class AlterarVisibilidadeExternaIn(Schema):
+    visivel_externamente: bool
+    motivo: str = ""
+    homologar_se_rascunho: bool = False
+
+
+class PreviewSsrCargoOut(Schema):
+    codigo: str
+    nome: str
+    escolaridade: str
+    carga_horaria: str
+    remuneracao_inicial: Decimal
+    taxa_inscricao: Decimal
+    vagas_imediatas: int
+    cadastro_reserva: int
+    possui_cadastro_reserva: bool
+
+
+class PreviewSsrEtapaOut(Schema):
+    codigo_etapa: str
+    titulo: str
+    inicio_em: str
+    fim_em: str
+    aberta_agora: bool
+
+
+class PreviewSsrRetificacaoOut(Schema):
+    numero_sequencial: int
+    resumo_publico: str
+    pdf_sha256: str
+    publicada_em: str
+
+
+class PreviewSsrCertameOut(Schema):
+    codigo: str
+    slug: str
+    titulo: str
+    orgao_nome: str
+    orgao_sigla: str
+    numero_edital: str
+    modalidade_certame: str
+    status: str
+    versao_vigente: int
+    validade_meses: int
+    metodos_pagamento_aceitos: list[str]
+    exige_titulos_na_inscricao: bool
+    contato_oficial_email: str
+    edital_pdf_sha256: str
+    tem_pdf_oficial: bool
+    visivel_externamente: bool
+    ocultado_motivo: str
+    ocultado_em: str
+    ocultado_por_id: str
+    elaborado_por_id: str
+    ultimo_editor_id: str
+    homologado_por_id: str
+    actor_id: str
+    actor_roles: list[str]
+    permite_alternar_visibilidade: bool
+    permite_homologar: bool
+    cargos: list[PreviewSsrCargoOut]
+    cronograma: list[PreviewSsrEtapaOut]
+    retificacoes: list[PreviewSsrRetificacaoOut]
+
+
 class PublicarRetificacaoIn(Schema):
     resumo_publico: str
     fundamentacao: str
@@ -396,6 +465,10 @@ def _serialize_certame_gestao(c: Certame) -> CertameGestaoOut:
         edital_pdf_sha256=c.edital_pdf_sha256,
         tem_pdf_anexado=has_pdf,
         inscricao_aberta_agora=insc_aberta,
+        visivel_externamente=bool(c.visivel_externamente),
+        ocultado_motivo=c.ocultado_motivo or "",
+        ocultado_em=c.ocultado_em.isoformat() if c.ocultado_em else "",
+        ocultado_por_id=c.ocultado_por_id or "",
         elaborado_por_id=c.elaborado_por_id,
         ultimo_editor_id=c.ultimo_editor_id,
         homologado_por_id=c.homologado_por_id,
@@ -730,6 +803,8 @@ def criar_certame_rascunho(request: HttpRequest, payload: NovoCertameCompletoIn)
         exige_titulos_na_inscricao=payload.exige_titulos_na_inscricao,
         contato_oficial_email=payload.contato_oficial_email.strip().lower(),
         status=CertameStatus.RASCUNHO,
+        visivel_externamente=False,
+        ocultado_motivo="Aguardando conferência no SSR Público e liberação externa.",
         edital_pdf_key=final_pdf_key,
         edital_pdf_sha256=pdf_sha,
         elaborado_por_id=principal.actor_id,
@@ -1136,6 +1211,153 @@ def publicar_retificacao_certame(
         raise HttpError(403, str(exc)) from exc
     except ValidationError as exc:
         raise HttpError(422, str(exc)) from exc
+
+    certame.refresh_from_db()
+    return _serialize_certame_gestao(certame)
+
+
+@router.get("/preview-ssr/{slug}", response=PreviewSsrCertameOut)
+def obter_preview_ssr_certame(request: HttpRequest, slug: str):
+    """Retorna os dados exatos da página pública para conferência prévia pela Gestão Interna."""
+    principal: StaffPrincipal = request.auth
+    require_staff_roles(
+        principal,
+        SystemRole.GESTOR_EDITAL,
+        SystemRole.HOMOLOGADOR,
+        SystemRole.AUDITOR_CONTROLE_INTERNO,
+    )
+    c = get_object_or_404(
+        Certame.objects.select_related("orgao"),
+        slug=slug,
+        archived_at__isnull=True,
+    )
+    cargos = c.cargos.filter(archived_at__isnull=True).order_by("codigo")
+    etapas = c.cronograma.filter(
+        archived_at__isnull=True,
+        superseded_by__isnull=True,
+        publicada=True,
+    ).order_by("inicio_em")
+    rets = c.retificacoes.filter(archived_at__isnull=True).order_by("numero_sequencial")
+    now = timezone.now()
+
+    tem_pdf = _resolve_pdf_bytes(c.edital_pdf_sha256, preferred_key=c.edital_pdf_key) is not None
+    roles_set = set(principal.roles)
+    roles_list = sorted(roles_set)
+    eh_gestor_ou_homol = bool(
+        roles_set.intersection({SystemRole.GESTOR_EDITAL, SystemRole.HOMOLOGADOR})
+    )
+    eh_homologador = SystemRole.HOMOLOGADOR in roles_set
+
+    return PreviewSsrCertameOut(
+        codigo=c.codigo,
+        slug=c.slug,
+        titulo=c.titulo,
+        orgao_nome=c.orgao.nome,
+        orgao_sigla=c.orgao.sigla,
+        numero_edital=c.numero_edital,
+        modalidade_certame=c.modalidade_certame,
+        status=c.status,
+        versao_vigente=c.versao_vigente,
+        validade_meses=c.validade_meses,
+        metodos_pagamento_aceitos=list(c.metodos_pagamento_aceitos or ["PIX", "BOLETO"]),
+        exige_titulos_na_inscricao=c.exige_titulos_na_inscricao,
+        contato_oficial_email=c.contato_oficial_email,
+        edital_pdf_sha256=c.edital_pdf_sha256,
+        tem_pdf_oficial=tem_pdf,
+        visivel_externamente=bool(c.visivel_externamente),
+        ocultado_motivo=c.ocultado_motivo or "",
+        ocultado_em=c.ocultado_em.isoformat() if c.ocultado_em else "",
+        ocultado_por_id=c.ocultado_por_id or "",
+        elaborado_por_id=c.elaborado_por_id,
+        ultimo_editor_id=c.ultimo_editor_id,
+        homologado_por_id=c.homologado_por_id,
+        actor_id=principal.actor_id,
+        actor_roles=roles_list,
+        permite_alternar_visibilidade=eh_gestor_ou_homol and c.status != CertameStatus.ANULADO,
+        permite_homologar=eh_homologador and c.status == CertameStatus.RASCUNHO,
+        cargos=[
+            PreviewSsrCargoOut(
+                codigo=cg.codigo,
+                nome=cg.nome,
+                escolaridade=cg.escolaridade,
+                carga_horaria=cg.carga_horaria,
+                remuneracao_inicial=cg.remuneracao_inicial,
+                taxa_inscricao=cg.taxa_inscricao,
+                vagas_imediatas=cg.vagas_imediatas,
+                cadastro_reserva=cg.cadastro_reserva,
+                possui_cadastro_reserva=cg.possui_cadastro_reserva,
+            )
+            for cg in cargos
+        ],
+        cronograma=[
+            PreviewSsrEtapaOut(
+                codigo_etapa=e.codigo_etapa,
+                titulo=e.titulo,
+                inicio_em=e.inicio_em.isoformat(),
+                fim_em=e.fim_em.isoformat(),
+                aberta_agora=e.is_open(now),
+            )
+            for e in etapas
+        ],
+        retificacoes=[
+            PreviewSsrRetificacaoOut(
+                numero_sequencial=r.numero_sequencial,
+                resumo_publico=r.resumo_publico,
+                pdf_sha256=r.pdf_sha256,
+                publicada_em=r.publicada_em.isoformat(),
+            )
+            for r in rets
+        ],
+    )
+
+
+@router.post("/certames/{codigo}/visibilidade-externa", response=CertameGestaoOut)
+@transaction.atomic
+def alterar_visibilidade_externa_certame(
+    request: HttpRequest,
+    codigo: str,
+    payload: AlterarVisibilidadeExternaIn,
+):
+    """Ativa ('Liberar Edital') ou desativa ('Retirar do Ar por Contingência') o edital público."""
+    principal: StaffPrincipal = request.auth
+    certame = get_object_or_404(
+        Certame.objects.select_related("orgao"),
+        codigo=codigo,
+        archived_at__isnull=True,
+    )
+
+    try:
+        if (
+            payload.visivel_externamente
+            and payload.homologar_se_rascunho
+            and certame.status == CertameStatus.RASCUNHO
+        ):
+            role = require_staff_roles(principal, SystemRole.HOMOLOGADOR)
+            certame.transition_to(
+                CertameStatus.PUBLICADO,
+                actor_id=principal.actor_id,
+                actor_role=role,
+                reason=payload.motivo.strip()
+                or "Homologação após conferência prévia no SSR Público",
+            )
+        else:
+            role = require_staff_roles(
+                principal,
+                SystemRole.HOMOLOGADOR,
+                SystemRole.GESTOR_EDITAL,
+            )
+
+        certame.alterar_visibilidade_externa(
+            visivel=payload.visivel_externamente,
+            actor_id=principal.actor_id,
+            actor_role=role,
+            motivo=payload.motivo.strip(),
+        )
+    except PermissionDenied as exc:
+        raise HttpError(403, str(exc)) from exc
+    except ValidationError as exc:
+        msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+        raise HttpError(422, msg) from exc
 
     certame.refresh_from_db()
     return _serialize_certame_gestao(certame)

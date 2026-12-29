@@ -102,7 +102,11 @@ def _get_public_pdf_bytes(certame: Certame) -> bytes | None:
 def listar_editais_publicos(request):
     qs = (
         Certame.objects.select_related("orgao")
-        .filter(status__in=PUBLIC_STATUSES, archived_at__isnull=True)
+        .filter(
+            status__in=PUBLIC_STATUSES,
+            visivel_externamente=True,
+            archived_at__isnull=True,
+        )
         .order_by("-publicado_em", "-created_at")
     )
     return [
@@ -129,11 +133,12 @@ def listar_editais_publicos(request):
 
 @router.get("/{slug}/pdf", auth=None)
 def baixar_pdf_oficial_edital(request, slug: str):
-    """Disponibiliza o PDF oficial somente após homologação pública (`status != RASCUNHO`)."""
+    """Disponibiliza o PDF oficial somente após homologação pública e liberação externa."""
     c = get_object_or_404(
         Certame,
         slug=slug,
         status__in=PUBLIC_STATUSES,
+        visivel_externamente=True,
         archived_at__isnull=True,
     )
     pdf_bytes = _get_public_pdf_bytes(c)
@@ -153,6 +158,7 @@ def detalhar_edital_publico(request, slug: str):
         Certame.objects.select_related("orgao"),
         slug=slug,
         status__in=PUBLIC_STATUSES,
+        visivel_externamente=True,
         archived_at__isnull=True,
     )
     cargos = c.cargos.filter(archived_at__isnull=True).order_by("codigo")

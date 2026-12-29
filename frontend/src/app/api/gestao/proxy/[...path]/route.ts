@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -50,9 +50,11 @@ async function forwardToStaffApi(
     }
 
     if (upstream.ok && hasBody && subPath.startsWith("editais")) {
+      revalidateTag("public-editais");
       revalidatePath("/");
       revalidatePath("/editais");
       revalidatePath("/editais/[slug]", "page");
+      revalidatePath("/candidato");
     }
 
     return NextResponse.json(parsed, {

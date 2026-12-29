@@ -141,6 +141,10 @@ class Certame(SoftArchiveAuditModel):
     homologado_por_id = models.CharField(max_length=64, blank=True, default="")
     publicado_em = models.DateTimeField(null=True, blank=True)
     homologado_em = models.DateTimeField(null=True, blank=True)
+    visivel_externamente = models.BooleanField(default=True, db_index=True)
+    ocultado_motivo = models.CharField(max_length=280, blank=True, default="")
+    ocultado_em = models.DateTimeField(null=True, blank=True)
+    ocultado_por_id = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         db_table = "editais_certame"
@@ -193,6 +197,11 @@ class Certame(SoftArchiveAuditModel):
                 )
             locked.publicado_em = locked.publicado_em or timezone.now()
             locked.homologado_por_id = actor_id
+            if old_status == CertameStatus.RASCUNHO:
+                locked.visivel_externamente = True
+                locked.ocultado_motivo = ""
+                locked.ocultado_em = None
+                locked.ocultado_por_id = ""
 
         if new_status == CertameStatus.HOMOLOGADO:
             assert_segregation_of_duties(
@@ -249,6 +258,116 @@ class Certame(SoftArchiveAuditModel):
                     "rotulo": "Status Oficial do Certame",
                     "antes": old_status,
                     "depois": new_status,
+                }
+            ],
+            audit_entry_hash=audit_entry.entry_hash,
+        )
+        self.refresh_from_db()
+
+    @transaction.atomic
+    def alterar_visibilidade_externa(
+        self,
+        *,
+        visivel: bool,
+        actor_id: str,
+        actor_role: str,
+        motivo: str = "",
+        correlation_id: str = "",
+    ) -> None:
+        """Ativa (Libera no Portal) ou desativa (Retirada por Contingência) a exibição externa."""
+        locked = Certame.objects.select_for_update().get(pk=self.pk)
+        motivo_limpo = (motivo or "").strip()
+
+        if visivel:
+            if locked.status == CertameStatus.RASCUNHO:
+                raise ValidationError(
+                    "Não é permitido liberar externamente um edital ainda em RASCUNHO. "
+                    "Homologue a publicação antes de liberá-lo no portal público."
+                )
+            if locked.status == CertameStatus.ANULADO:
+                raise ValidationError(
+                    "Não é permitido liberar externamente um edital com status ANULADO."
+                )
+            if not SHA256_HEX_RE.match(locked.edital_pdf_sha256 or ""):
+                raise ValidationError(
+                    "Não é permitido liberar externamente certame sem hash SHA-256 válido do PDF."
+                )
+        else:
+            if len(motivo_limpo) < 8:
+                raise ValidationError(
+                    "Informe o motivo da contingência (mínimo de 8 caracteres) para retirar o "
+                    "edital da visualização externa."
+                )
+
+        antes_visivel = bool(locked.visivel_externamente)
+        antes_motivo = locked.ocultado_motivo
+
+        locked.visivel_externamente = bool(visivel)
+        if not visivel:
+            locked.ocultado_motivo = motivo_limpo[:280]
+            locked.ocultado_em = timezone.now()
+            locked.ocultado_por_id = actor_id
+        else:
+            locked.ocultado_motivo = ""
+            locked.ocultado_em = None
+            locked.ocultado_por_id = ""
+
+        locked.full_clean()
+        locked.save()
+
+        motivo_auditoria = motivo_limpo or (
+            "Liberação do edital para visualização externa após conferência no SSR Público"
+        )
+
+        audit_entry = AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="CERTAME_EXTERNAL_VISIBILITY_CHANGED",
+            entity_type="Certame",
+            entity_id=str(locked.pk),
+            correlation_id=correlation_id,
+            before_hash=locked.edital_pdf_sha256,
+            after_hash=locked.edital_pdf_sha256,
+            diff_payload={
+                "codigo": locked.codigo,
+                "status": locked.status,
+                "from_visible": antes_visivel,
+                "to_visible": bool(visivel),
+                "previous_hidden_reason": antes_motivo,
+                "reason": motivo_auditoria,
+                "versao_vigente": locked.versao_vigente,
+            },
+        )
+        CertameEdicaoHistorico.registrar_evento(
+            certame=locked,
+            tipo_evento=TipoEventoEdicaoCertame.ALTERACAO_VISIBILIDADE_EXTERNA,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            motivo=motivo_auditoria,
+            status_no_momento=locked.status,
+            versao_antes=locked.versao_vigente,
+            versao_depois=locked.versao_vigente,
+            before_pdf_sha256=locked.edital_pdf_sha256,
+            after_pdf_sha256=locked.edital_pdf_sha256,
+            diff_campos=[
+                {
+                    "escopo": "CERTAME",
+                    "campo": "visivel_externamente",
+                    "rotulo": "Exibição Externa no Portal Público",
+                    "antes": (
+                        "Liberado e Visível no Portal Público"
+                        if antes_visivel
+                        else (
+                            f"Oculto do Público ({antes_motivo})"
+                            if antes_motivo
+                            else "Oculto do Público Externo"
+                        )
+                    ),
+                    "depois": (
+                        "Liberado e Visível no Portal Público"
+                        if visivel
+                        else f"Retirado do Ar / Contingência ({motivo_limpo})"
+                    ),
                 }
             ],
             audit_entry_hash=audit_entry.entry_hash,
@@ -494,6 +613,10 @@ class TipoEventoEdicaoCertame(models.TextChoices):
     )
     ALTERACAO_CRONOGRAMA = "ALTERACAO_CRONOGRAMA", "Alteração de Janela do Cronograma"
     TRANSICAO_STATUS = "TRANSICAO_STATUS", "Mudança de Status / Homologação"
+    ALTERACAO_VISIBILIDADE_EXTERNA = (
+        "ALTERACAO_VISIBILIDADE_EXTERNA",
+        "Liberação ou Retirada da Visualização Externa",
+    )
     RETIFICACAO_FORMAL = "RETIFICACAO_FORMAL", "Publicação de Retificação"
 
 
