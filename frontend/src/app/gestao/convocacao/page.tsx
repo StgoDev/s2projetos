@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { AuditPaginatedResponse } from "@/domain/auditoria/AuditTrailTypes";
 import { hasAnyStaffRole, requireStaffSession, staffBackendGet } from "@/lib/gestao-auth";
 import GestaoConvocacaoAuditoriaClient from "./GestaoConvocacaoAuditoriaClient";
 
@@ -36,17 +37,22 @@ interface PanoramaConv {
   }[];
 }
 
-interface AuditEntry {
-  id: number;
-  occurred_at: string;
-  actor_id: string;
-  actor_role: string;
-  action: string;
-  entity_type: string;
-  entity_id: string;
-  prev_hash: string;
-  entry_hash: string;
-}
+const EMPTY_AUDIT_PAGE: AuditPaginatedResponse = {
+  items: [],
+  page: 1,
+  page_size: 15,
+  total_items: 0,
+  total_pages: 1,
+  has_previous: false,
+  has_next: false,
+  resumo: {
+    total_geral: 0,
+    total_filtrado: 0,
+    atores_candidatos_distintos: 0,
+    atores_operadores_distintos: 0,
+  },
+  perfil_individualizado: null,
+};
 
 export default async function GestaoConvocacaoPage() {
   const { session, token } = await requireStaffSession([
@@ -64,9 +70,11 @@ export default async function GestaoConvocacaoPage() {
     "HOMOLOGADOR",
   ]);
 
-  const [conv, auditoria] = await Promise.all([
+  const [conv, auditoriaPagina] = await Promise.all([
     podeVerConv ? staffBackendGet<PanoramaConv>("convocacao/", token) : Promise.resolve(null),
-    podeAuditar ? staffBackendGet<AuditEntry[]>("auditoria/", token) : Promise.resolve(null),
+    podeAuditar
+      ? staffBackendGet<AuditPaginatedResponse>("auditoria/registros?page=1&page_size=15", token)
+      : Promise.resolve(null),
   ]);
 
   return (
@@ -78,14 +86,15 @@ export default async function GestaoConvocacaoPage() {
         </h1>
         <p className="section-lead">
           Alternância legal entre Ampla Concorrência e Cotas, exportação privada ao RH e
-          verificação matemática da trilha <code>AuditLogEntry</code>.
+          verificação matemática da trilha <code>AuditLogEntry</code> cruzada com os perfis
+          cadastrados no sistema.
         </p>
       </div>
 
       <GestaoConvocacaoAuditoriaClient
         snapshots={conv?.snapshots_homologados || []}
         lotes={conv?.lotes || []}
-        auditoria={auditoria || []}
+        auditoriaPagina={auditoriaPagina || EMPTY_AUDIT_PAGE}
         roles={session.operador.roles}
       />
     </section>

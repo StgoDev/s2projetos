@@ -14,6 +14,13 @@ export interface RunAsyncActionOptions {
   redirectTo?: string;
 }
 
+export type RunActionFn = (
+  actionKey: string,
+  label: string,
+  work: () => Promise<boolean | { ok: boolean; redirectTo?: string }>,
+  options?: RunAsyncActionOptions
+) => Promise<void>;
+
 /**
  * Hook padronizado da plataforma s2projetos.com.br (Regra 06):
  * - Aciona automaticamente a Tela Global de Processando (`AsyncActivityBus` + `NavigationFeedbackBar`);

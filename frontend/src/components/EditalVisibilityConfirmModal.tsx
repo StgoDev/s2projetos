@@ -126,7 +126,7 @@ export default function EditalVisibilityConfirmModal({
           }}
         >
           {ehRetirada
-            ? "Retirar Edital Imediatamente da Visualização Externa?"
+            ? "Tornar Edital Indisponível para Consulta Externa?"
             : vaiHomologarJunto
               ? "Homologar Publicação e Liberar Edital no Portal Público?"
               : "Liberar Edital na Visualização Externa do Portal?"}
@@ -134,8 +134,8 @@ export default function EditalVisibilityConfirmModal({
 
         <p id="visibilidade-modal-desc" className="form-hint" style={{ margin: 0 }}>
           {ehRetirada
-            ? "O edital sairá do ar instantaneamente para cidadãos e candidatos (bloqueando listagens públicas, página externa, PDF público e novas inscrições), mantendo todos os dados, status e a prévia 'SSR Público' preservados na Gestão Interna."
-            : "O edital passará a ficar visível imediatamente no portal público (Home, Central de Editais, download do PDF oficial e Área do Candidato conforme sua janela)."}
+            ? "O edital ficará indisponível imediatamente para cidadãos e candidatos (suspendendo a exibição nas listagens públicas, página externa, PDF público e novas inscrições), mantendo todos os dados, status e a prévia 'SSR Público' preservados na Gestão Interna."
+            : "O edital passará a ficar disponível imediatamente no portal público (Home, Central de Editais, download do PDF oficial e Área do Candidato conforme sua janela)."}
         </p>
 
         <div
@@ -152,7 +152,9 @@ export default function EditalVisibilityConfirmModal({
           }
         >
           <div style={{ fontSize: "0.78rem", fontWeight: 800, textTransform: "uppercase" }}>
-            {ehRetirada ? "Edital que será retirado do ar" : "Edital que será liberado ao público"}
+            {ehRetirada
+              ? "Edital que ficará indisponível ao público"
+              : "Edital que será liberado ao público"}
           </div>
           <div style={{ fontSize: "1rem", fontWeight: 700, margin: "0.25rem 0" }}>
             <code>{target.codigo}</code> — {target.orgaoSigla} (Edital nº {target.numeroEdital})
@@ -203,7 +205,7 @@ export default function EditalVisibilityConfirmModal({
             }}
             placeholder={
               ehRetirada
-                ? "Descreva o motivo da retirada temporária do ar..."
+                ? "Descreva o motivo da indisponibilidade temporária..."
                 : "Ex.: Conferido no SSR Público e liberado para acesso externo"
             }
           />
@@ -234,7 +236,7 @@ export default function EditalVisibilityConfirmModal({
             onClick={handleConfirmClick}
           >
             {ehRetirada
-              ? "Confirmar Retirada Imediata do Ar"
+              ? "Confirmar e Tornar Indisponível"
               : vaiHomologarJunto
                 ? "✓ Homologar e Liberar Edital Agora"
                 : "✓ Liberar Edital no Portal Público"}

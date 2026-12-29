@@ -122,9 +122,9 @@ export default function GestaoEditaisClient({
       SystemNotice.help(
         "Nesta tela você controla tanto o status normativo quanto a presença imediata de cada edital no portal externo.",
         {
-          title: "Como conferir no SSR Público, Liberar ou Retirar um Edital do Ar",
+          title: "Como conferir no SSR Público, Liberar ou Tornar Indisponível um Edital",
           guidance:
-            "1) Pré-visualização antes de liberar: clique em 'SSR Público' em qualquer edital (mesmo em Rascunho ou Oculto) para ver exatamente como a página ficará para o candidato, sem expô-la ao público externo. 2) Liberar Edital: após conferir, clique em '✓ Liberar Edital' (na tabela ou dentro da prévia SSR) para publicá-lo na vitrine externa. 3) Contingência: se precisar retirar um edital do ar imediatamente, clique em 'Retirar do Ar', informe o motivo e confirme — o acesso externo é bloqueado no mesmo segundo, preservando todos os dados internos.",
+            "1) Pré-visualização antes de liberar: clique em 'SSR Público' em qualquer edital (mesmo em Rascunho ou Indisponível) para ver exatamente como a página ficará para o candidato, sem expô-la ao público externo. 2) Liberar Edital: após conferir, clique em '✓ Liberar Edital' (na tabela ou dentro da prévia SSR) para disponibilizá-lo na vitrine externa. 3) Contingência: se precisar suspender a exibição externa imediatamente, clique em 'Tornar indisponível', informe o motivo e confirme — o acesso externo é bloqueado no mesmo segundo, preservando todos os dados internos.",
         }
       )
     );
@@ -164,7 +164,7 @@ export default function GestaoEditaisClient({
           const continuaOculto = data.visivel_externamente === false;
           if (continuaOculto) {
             setMsgSucesso(
-              `Certame ${cod} atualizado para ${data.status}! Ele permanece oculto do público externo para conferência — abra o 'SSR Público' e clique em '✓ Liberar Edital' para colocá-lo no ar.`
+              `Certame ${cod} atualizado para ${data.status}! Ele permanece indisponível ao público externo para conferência — abra o 'SSR Público' e clique em '✓ Liberar Edital' para disponibilizá-lo no portal.`
             );
             setAcaoSecundariaSucesso({
               label: "Abrir Prévia SSR Público ↗",
@@ -233,8 +233,8 @@ export default function GestaoEditaisClient({
     const { target, motivo } = params;
     const actionKey = `visib-${target.codigo}-${target.visivelAlvo ? "on" : "off"}`;
     const label = target.visivelAlvo
-      ? `Liberando edital ${target.codigo} para visualização externa no portal...`
-      : `Retirando edital ${target.codigo} imediatamente da visualização externa...`;
+      ? `Disponibilizando edital ${target.codigo} para visualização externa no portal...`
+      : `Tornando edital ${target.codigo} indisponível para visualização externa...`;
 
     await runAction(
       actionKey,
@@ -261,16 +261,16 @@ export default function GestaoEditaisClient({
 
           if (target.visivelAlvo) {
             setMsgSucesso(
-              `Edital ${target.codigo} LIBERADO com sucesso! A página pública, o download do PDF e o portal do candidato já estão ativos.`
+              `Edital ${target.codigo} LIBERADO com sucesso! A página pública, o download do PDF e o portal do candidato já estão disponíveis.`
             );
             setAcaoSecundariaSucesso({
-              label: "Ver Página Pública no Ar ↗",
+              label: "Abrir Página Pública ↗",
               href: `/editais/${encodeURIComponent(target.slug)}`,
               externalNewTab: true,
             });
           } else {
             setMsgSucesso(
-              `Edital ${target.codigo} RETIRADO DO AR imediatamente por contingência. Ele não aparece mais nas listagens externas nem aceita novas inscrições, permanecendo disponível apenas aqui e na prévia 'SSR Público'.`
+              `Edital ${target.codigo} tornado INDISPONÍVEL para visualização externa com sucesso. Ele não aparece mais nas listagens públicas nem recebe novas inscrições, permanecendo acessível na Gestão Interna e na prévia 'SSR Público'.`
             );
           }
           return true;
@@ -332,7 +332,7 @@ export default function GestaoEditaisClient({
           <span className="kpi-value" style={{ color: "#14532d" }}>
             {qtdNoAr}
           </span>
-          <span className="kpi-label">No Ar (Visíveis no Portal)</span>
+          <span className="kpi-label">Disponíveis no Portal</span>
         </div>
         <div className="kpi-card">
           <span
@@ -341,7 +341,7 @@ export default function GestaoEditaisClient({
           >
             {qtdForaDoAr}
           </span>
-          <span className="kpi-label">Fora do Ar / Contingência</span>
+          <span className="kpi-label">Indisponíveis (Contingência)</span>
         </div>
       </div>
 
@@ -442,14 +442,14 @@ export default function GestaoEditaisClient({
               onClick={() => setFiltro("NO_AR")}
               className={filtro === "NO_AR" ? "tab-btn tab-btn-active" : "tab-btn"}
             >
-              No Ar ({qtdNoAr})
+              Disponíveis ({qtdNoAr})
             </button>
             <button
               type="button"
               onClick={() => setFiltro("FORA_DO_AR")}
               className={filtro === "FORA_DO_AR" ? "tab-btn tab-btn-active" : "tab-btn"}
             >
-              Fora do Ar ({qtdForaDoAr})
+              Indisponíveis ({qtdForaDoAr})
             </button>
           </div>
         </div>
@@ -557,7 +557,7 @@ export default function GestaoEditaisClient({
                                 fontWeight: 800,
                               }}
                             >
-                              ● No Ar (Visível)
+                              ● Disponível no Portal
                             </span>
                           ) : (
                             <span
@@ -571,7 +571,7 @@ export default function GestaoEditaisClient({
                                 fontWeight: 800,
                               }}
                             >
-                              ⊘ Fora do Ar
+                              ⊘ Indisponível
                             </span>
                           )}
                         </div>
@@ -637,7 +637,7 @@ export default function GestaoEditaisClient({
                               type="button"
                               anyBusy={isBusy}
                               loading={isActionBusy(`visib-${c.codigo}-off`)}
-                              loadingLabel="Retirando..."
+                              loadingLabel="Tornando indisponível..."
                               className="btn-danger-outline"
                               onClick={() =>
                                 setVisibilidadeModalAlvo({
@@ -651,7 +651,7 @@ export default function GestaoEditaisClient({
                                 })
                               }
                             >
-                              Retirar do Ar
+                              Tornar indisponível
                             </AsyncActionButton>
                           ) : null}
 

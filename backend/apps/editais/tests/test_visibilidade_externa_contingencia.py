@@ -1,4 +1,4 @@
-"""Testes da Prévia `SSR Público`, Liberação Externa e Contingência (`Retirar do Ar`)."""
+"""Testes da Prévia `SSR Público`, Liberação Externa e Contingência (`Tornar indisponível`)."""
 
 from __future__ import annotations
 

@@ -6,8 +6,10 @@ import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import SuspendedNotice from "@/components/SuspendedNotice";
+import type { AuditPaginatedResponse } from "@/domain/auditoria/AuditTrailTypes";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
+import AuditTrailSection from "./AuditTrailSection";
 
 interface SnapshotElegivel {
   id: string;
@@ -37,29 +39,17 @@ interface LoteConvocacao {
   itens: ItemConvocacao[];
 }
 
-interface AuditEntry {
-  id: number;
-  occurred_at: string;
-  actor_id: string;
-  actor_role: string;
-  action: string;
-  entity_type: string;
-  entity_id: string;
-  prev_hash: string;
-  entry_hash: string;
-}
-
 interface Props {
   snapshots: SnapshotElegivel[];
   lotes: LoteConvocacao[];
-  auditoria: AuditEntry[];
+  auditoriaPagina: AuditPaginatedResponse;
   roles: string[];
 }
 
 export default function GestaoConvocacaoAuditoriaClient({
   snapshots,
   lotes,
-  auditoria,
+  auditoriaPagina,
   roles,
 }: Props) {
   const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
@@ -142,12 +132,12 @@ export default function GestaoConvocacaoAuditoriaClient({
     );
   }
 
-  async function exportarDossieRh(loteId: string) {
+  async function exportarPacoteRh(loteId: string) {
     setErro("");
     setMsg("");
     await runAction(
       `export-rh-${loteId}`,
-      "Gerando pacote criptografado de dossiê privado para o RH",
+      "Gerando pacote criptografado de exportação privada para o RH",
       async () => {
         try {
           const resp = await fetch(`/api/gestao/proxy/convocacao/lotes/${loteId}/exportar-rh`, {
@@ -155,15 +145,15 @@ export default function GestaoConvocacaoAuditoriaClient({
           });
           const data = await resp.json();
           if (!resp.ok) {
-            setErro(data?.detail || "Falha ao exportar dossiê privado ao RH.");
+            setErro(data?.detail || "Falha ao exportar pacote privado ao RH.");
             return false;
           }
           setMsg(
-            `Dossiê RH exportado em s2-docs-private (${data.quantidade_registros} registros) — SHA-256: ${data.sha256}`
+            `Pacote RH exportado em s2-docs-private (${data.quantidade_registros} registros) — SHA-256: ${data.sha256}`
           );
           return true;
         } catch {
-          setErro("Erro de conexão ao exportar dossiê RH.");
+          setErro("Erro de conexão ao exportar pacote RH.");
           return false;
         }
       },
@@ -317,11 +307,11 @@ export default function GestaoConvocacaoAuditoriaClient({
                     type="button"
                     anyBusy={isBusy}
                     loading={isActionBusy(`export-rh-${lt.id}`)}
-                    loadingLabel="Exportando dossiê..."
-                    onClick={() => exportarDossieRh(lt.id)}
+                    loadingLabel="Exportando pacote..."
+                    onClick={() => exportarPacoteRh(lt.id)}
                     className="btn-outline-brand"
                   >
-                    Exportar Dossiê Privado RH (s2-docs-private)
+                    Exportar Pacote Privado RH (s2-docs-private)
                   </AsyncActionButton>
                 ) : null}
               </div>
@@ -330,132 +320,94 @@ export default function GestaoConvocacaoAuditoriaClient({
                 <code className="hash-box">SHA-256 Pacote RH: {lt.export_rh_sha256}</code>
               ) : null}
 
-              <ResponsiveTable ariaLabel={`Lista de convocados do lote ${lt.numero_edital_convocacao}`}>
-              <table className="data-table data-table-stacked">
-                <caption>Ordem legal de chamada e status individual</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Vaga</th>
-                    <th scope="col">Origem / Lista</th>
-                    <th scope="col">Candidato</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Ações RH</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lt.itens.map((it) => (
-                    <tr key={it.id}>
-                      <td data-label="Vaga">#{it.numero_vaga_global}</td>
-                      <td data-label="Origem / Lista">
-                        {it.origem_vaga_legal} → {it.lista_efetiva_utilizada}
-                      </td>
-                      <td data-label="Candidato">
-                        {it.candidato_nome} (<code>{it.cpf_mascarado}</code>)
-                      </td>
-                      <td data-label="Status">{it.status}</td>
-                      <td data-label="Ações RH">
-                        {ehRh && it.status === "CONVOCADO" ? (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
-                            <AsyncActionButton
-                              type="button"
-                              anyBusy={isBusy}
-                              loading={isActionBusy(`conv-ev-${it.id}-APTO_POSSE`)}
-                              loadingLabel="Confirmando..."
-                              onClick={() => registrarEvento(it.id, "APTO_POSSE")}
-                              className="btn-solid-brand"
-                            >
-                              Apto Posse
-                            </AsyncActionButton>
-                            <AsyncActionButton
-                              type="button"
-                              anyBusy={isBusy}
-                              loading={isActionBusy(`conv-ev-${it.id}-DESISTENTE`)}
-                              loadingLabel="Convocando próximo..."
-                              onClick={() => registrarEvento(it.id, "DESISTENTE")}
-                              className="btn-outline-brand"
-                            >
-                              Desistência (+Chamar Próximo)
-                            </AsyncActionButton>
-                            <AsyncActionButton
-                              type="button"
-                              anyBusy={isBusy}
-                              loading={isActionBusy(`conv-ev-${it.id}-FIM_DE_FILA`)}
-                              loadingLabel="Reposicionando..."
-                              onClick={() => registrarEvento(it.id, "FIM_DE_FILA")}
-                              className="btn-outline-brand"
-                            >
-                              Fim de Fila
-                            </AsyncActionButton>
-                          </div>
-                        ) : (
-                          <span>—</span>
-                        )}
-                      </td>
+              <ResponsiveTable
+                ariaLabel={`Lista de convocados do lote ${lt.numero_edital_convocacao}`}
+              >
+                <table className="data-table data-table-stacked">
+                  <caption>Ordem legal de chamada e status individual</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Vaga</th>
+                      <th scope="col">Origem / Lista</th>
+                      <th scope="col">Candidato</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Ações RH</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {lt.itens.map((it) => (
+                      <tr key={it.id}>
+                        <td data-label="Vaga">#{it.numero_vaga_global}</td>
+                        <td data-label="Origem / Lista">
+                          {it.origem_vaga_legal} → {it.lista_efetiva_utilizada}
+                        </td>
+                        <td data-label="Candidato">
+                          {it.candidato_nome} (<code>{it.cpf_mascarado}</code>)
+                        </td>
+                        <td data-label="Status">{it.status}</td>
+                        <td data-label="Ações RH">
+                          {ehRh && it.status === "CONVOCADO" ? (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                              <AsyncActionButton
+                                type="button"
+                                anyBusy={isBusy}
+                                loading={isActionBusy(`conv-ev-${it.id}-APTO_POSSE`)}
+                                loadingLabel="Confirmando..."
+                                onClick={() => registrarEvento(it.id, "APTO_POSSE")}
+                                className="btn-solid-brand"
+                              >
+                                Apto Posse
+                              </AsyncActionButton>
+                              <AsyncActionButton
+                                type="button"
+                                anyBusy={isBusy}
+                                loading={isActionBusy(`conv-ev-${it.id}-DESISTENTE`)}
+                                loadingLabel="Convocando próximo..."
+                                onClick={() => registrarEvento(it.id, "DESISTENTE")}
+                                className="btn-outline-brand"
+                              >
+                                Desistência (+Chamar Próximo)
+                              </AsyncActionButton>
+                              <AsyncActionButton
+                                type="button"
+                                anyBusy={isBusy}
+                                loading={isActionBusy(`conv-ev-${it.id}-FIM_DE_FILA`)}
+                                loadingLabel="Reposicionando..."
+                                onClick={() => registrarEvento(it.id, "FIM_DE_FILA")}
+                                className="btn-outline-brand"
+                              >
+                                Fim de Fila
+                              </AsyncActionButton>
+                            </div>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </ResponsiveTable>
             </div>
           ))
         )}
       </div>
 
-      {/* Console de Auditoria Criptográfica Append-Only */}
+      {/* Console Paginado de Auditoria Criptográfica Append-Only com Cruzamento de Perfis */}
       {podeAuditar ? (
-        <div className="card">
-          <div className="edital-card-header">
-            <h2 style={{ margin: 0 }}>
-              Trilha de Auditoria Imutável (HMAC-SHA256 Append-Only)
-            </h2>
-            <AsyncActionButton
-              type="button"
-              anyBusy={isBusy}
-              loading={isActionBusy("verificar-hmac")}
-              loadingLabel="Verificando hashes HMAC..."
-              onClick={verificarCadeiaHmac}
-              className="btn-solid-brand"
-            >
-              Verificar Integridade Criptográfica da Cadeia
-            </AsyncActionButton>
-          </div>
-
-          <ResponsiveTable ariaLabel="Trilha de auditoria imutável HMAC-SHA256">
-          <table className="data-table data-table-stacked">
-            <caption>Últimos atos administrativos encadeados por hash</caption>
-            <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Ator / Papel</th>
-                <th scope="col">Ação</th>
-                <th scope="col">Entidade</th>
-                <th scope="col">Hash Encadeado (prev → entry)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {auditoria.map((ev) => (
-                <tr key={ev.id}>
-                  <td data-label="#">{ev.id}</td>
-                  <td data-label="Ator / Papel">
-                    <code>{ev.actor_id}</code> ({ev.actor_role})
-                  </td>
-                  <td data-label="Ação">
-                    <strong>{ev.action}</strong>
-                  </td>
-                  <td data-label="Entidade">
-                    {ev.entity_type} ({ev.entity_id.slice(0, 12)})
-                  </td>
-                  <td data-label="Hash Encadeado">
-                    <code>
-                      {ev.prev_hash.slice(0, 10)}… → {ev.entry_hash.slice(0, 14)}…
-                    </code>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </ResponsiveTable>
-        </div>
+        <AuditTrailSection
+          initialData={auditoriaPagina}
+          isBusy={isBusy}
+          isActionBusy={isActionBusy}
+          runAction={runAction}
+          onVerifyChain={() => {
+            void verificarCadeiaHmac();
+          }}
+          onError={(errMsg) => {
+            setMsg("");
+            setErro(errMsg);
+          }}
+        />
       ) : null}
     </div>
   );

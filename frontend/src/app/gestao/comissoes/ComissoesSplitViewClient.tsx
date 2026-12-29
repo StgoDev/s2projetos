@@ -143,7 +143,7 @@ export default function ComissoesSplitViewClient({ fila, roles }: Props) {
       <div className="split-view-grid">
         {/* Coluna Esquerda: Fila + Visualizador Privado Temporário (<= 120s) */}
         <div className="card">
-          <h2 style={{ marginTop: 0 }}>1. Dossiês de Reserva Legal &amp; Laudos Privados</h2>
+          <h2 style={{ marginTop: 0 }}>1. Inscrições em Reserva Legal &amp; Laudos Privados</h2>
           {fila.length === 0 ? (
             <p className="form-hint">Nenhuma inscrição optante por reserva de vagas no momento.</p>
           ) : (

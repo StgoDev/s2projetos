@@ -9,6 +9,7 @@ export const OPENAPI_PATHS = [
   "/api/v1/editais/{slug}/pdf",
   "/api/v1/financeiro/webhooks/pagamento",
   "/api/v1/gestao/auditoria/",
+  "/api/v1/gestao/auditoria/registros",
   "/api/v1/gestao/auditoria/verificar-integridade",
   "/api/v1/gestao/auth/login",
   "/api/v1/gestao/auth/me",

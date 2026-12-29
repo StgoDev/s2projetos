@@ -20,7 +20,7 @@ from apps.convocacao.models import (
     registrar_evento_convocado,
 )
 
-router = Router(tags=["Gestão Interna — Convocação & Dossiê RH"], auth=staff_auth)
+router = Router(tags=["Gestão Interna — Convocação & Exportação RH"], auth=staff_auth)
 
 
 class SnapshotElegivelOut(Schema):

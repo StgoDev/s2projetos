@@ -274,7 +274,7 @@ class Certame(SoftArchiveAuditModel):
         motivo: str = "",
         correlation_id: str = "",
     ) -> None:
-        """Ativa (Libera no Portal) ou desativa (Retirada por Contingência) a exibição externa."""
+        """Ativa (Liberar Edital) ou desativa (Tornar Indisponível) a exibição externa."""
         locked = Certame.objects.select_for_update().get(pk=self.pk)
         motivo_limpo = (motivo or "").strip()
 
@@ -295,8 +295,8 @@ class Certame(SoftArchiveAuditModel):
         else:
             if len(motivo_limpo) < 8:
                 raise ValidationError(
-                    "Informe o motivo da contingência (mínimo de 8 caracteres) para retirar o "
-                    "edital da visualização externa."
+                    "Informe o motivo da contingência (mínimo de 8 caracteres) para tornar o "
+                    "edital indisponível na visualização externa."
                 )
 
         antes_visivel = bool(locked.visivel_externamente)
@@ -366,7 +366,7 @@ class Certame(SoftArchiveAuditModel):
                     "depois": (
                         "Liberado e Visível no Portal Público"
                         if visivel
-                        else f"Retirado do Ar / Contingência ({motivo_limpo})"
+                        else f"Indisponível ao Público / Contingência ({motivo_limpo})"
                     ),
                 }
             ],

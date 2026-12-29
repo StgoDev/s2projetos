@@ -42,21 +42,24 @@ test("Prévia SSR Público (?preview=1), Liberação Externa e Retirada por Cont
   assert.match(gestaoEditais, /\?preview=1/);
   assert.match(gestaoEditais, /SSR Público/);
   assert.match(gestaoEditais, /✓ Liberar Edital/);
-  assert.match(gestaoEditais, /Retirar do Ar/);
+  assert.match(gestaoEditais, /Tornar indisponível/);
+  assert.doesNotMatch(gestaoEditais, /Retirar do Ar/i);
   assert.match(gestaoEditais, /EditalVisibilityConfirmModal/);
 
   // 2. /editais/[slug] suporta prévia autenticada para staff e barra EditalSsrPreviewBar com Liberar Edital
   assert.match(editalSlugPage, /EditalSsrPreviewBar/);
   assert.match(editalSlugPage, /preview-ssr/);
   assert.match(previewBar, /✓ Liberar Edital/);
-  assert.match(previewBar, /Retirar do Ar \(Contingência\)/);
+  assert.match(previewBar, /Tornar indisponível/);
+  assert.doesNotMatch(previewBar, /Retirar do Ar/i);
   assert.match(previewBar, /SystemNotice\.help\(/);
 
   // 3. Modal de confirmação acessível (Regra 05) com detalhes do edital e motivo da contingência
   assert.match(confirmModal, /role="alertdialog"/);
   assert.match(confirmModal, /aria-modal="true"/);
   assert.match(confirmModal, /preventScroll:\s*true/);
-  assert.match(confirmModal, /Confirmar Retirada Imediata do Ar/);
+  assert.match(confirmModal, /Confirmar e Tornar Indisponível/);
+  assert.doesNotMatch(confirmModal, /Retirar do Ar/i);
 
   // 4. Purga instantânea de cache (0s) na BFF + proteção Cache-Control no-store no middleware para ?preview=1
   assert.match(bffVisibilidade, /revalidateTag\("public-editais"\)/);

@@ -1318,7 +1318,7 @@ def alterar_visibilidade_externa_certame(
     codigo: str,
     payload: AlterarVisibilidadeExternaIn,
 ):
-    """Ativa ('Liberar Edital') ou desativa ('Retirar do Ar por Contingência') o edital público."""
+    """Ativa ('Liberar Edital') ou desativa ('Tornar indisponível') a visualização externa."""
     principal: StaffPrincipal = request.auth
     certame = get_object_or_404(
         Certame.objects.select_related("orgao"),

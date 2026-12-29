@@ -343,7 +343,9 @@ def exportar_dossie_rh_privado(
 ) -> dict[str, str | int]:
     """Gera pacote estruturado para o RH em `s2-docs-private` (sem laudos clínicos PcD)."""
     if actor_role != SystemRole.RH_ORGAO:
-        raise PermissionDenied("Apenas o papel RH_ORGAO pode exportar dossiês de convocação.")
+        raise PermissionDenied(
+            "Apenas o papel RH_ORGAO pode exportar pacotes de convocação ao RH."
+        )
 
     itens = list(
         lote.itens.select_related("inscricao", "inscricao__candidato", "snapshot_row").order_by(

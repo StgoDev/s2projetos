@@ -28,7 +28,7 @@ interface EditalSsrPreviewBarProps {
 /**
  * Barra exclusiva da Gestão Interna exibida no topo do `SSR Público` (`/editais/[slug]?preview=1`).
  * Permite ao operador conferir exatamente como o edital aparece para o cidadão antes de liberar
- * e acionar `✓ Liberar Edital` (ou `Retirar do Ar por Contingência`) ali mesmo.
+ * e acionar `✓ Liberar Edital` (ou `Tornar indisponível` por contingência) ali mesmo.
  */
 export default function EditalSsrPreviewBar({
   codigo,
@@ -57,7 +57,7 @@ export default function EditalSsrPreviewBar({
         {
           title: "Como funciona a Pré-Visualização e Liberação do Edital",
           guidance:
-            "1) Enquanto o selo indicar 'OCULTO DO PÚBLICO EXTERNO', apenas operadores autenticados na Gestão Interna enxergam esta prévia — visitantes externos recebem erro 404. 2) Confira abaixo o título, PDF, cargos, taxas e cronograma exatamente como o candidato verá. 3) Estando tudo correto, clique em '✓ Liberar Edital' para colocá-lo no ar imediatamente (ou em 'Retirar do Ar' caso precise ocultá-lo por contingência).",
+            "1) Enquanto o selo indicar 'INDISPONÍVEL AO PÚBLICO EXTERNO', apenas operadores autenticados na Gestão Interna enxergam esta prévia — visitantes externos recebem erro 404. 2) Confira abaixo o título, PDF, cargos, taxas e cronograma exatamente como o candidato verá. 3) Estando tudo correto, clique em '✓ Liberar Edital' para disponibilizá-lo imediatamente (ou em 'Tornar indisponível' caso precise suspender a exibição externa por contingência).",
         }
       )
     );
@@ -73,8 +73,8 @@ export default function EditalSsrPreviewBar({
     const { target, motivo } = params;
     const actionKey = target.visivelAlvo ? "preview-liberar" : "preview-ocultar";
     const label = target.visivelAlvo
-      ? `Liberando edital ${target.codigo} para visualização externa no portal...`
-      : `Retirando edital ${target.codigo} imediatamente da visualização externa...`;
+      ? `Disponibilizando edital ${target.codigo} para visualização externa no portal...`
+      : `Tornando edital ${target.codigo} indisponível para visualização externa...`;
 
     await runAction(
       actionKey,
@@ -107,12 +107,12 @@ export default function EditalSsrPreviewBar({
           setNotice(
             SystemNotice.success(
               target.visivelAlvo
-                ? `O edital ${target.codigo} agora está LIBERADO e visível para todos os candidatos e cidadãos no portal público!`
-                : `O edital ${target.codigo} foi RETIRADO DO AR imediatamente. Visitantes externos não possuem mais acesso até nova liberação.`,
+                ? `O edital ${target.codigo} agora está LIBERADO e disponível para todos os candidatos e cidadãos no portal público!`
+                : `O edital ${target.codigo} foi tornado INDISPONÍVEL para consulta externa imediatamente. Visitantes externos não possuem acesso até nova liberação.`,
               {
                 title: target.visivelAlvo
                   ? "Edital liberado no portal público"
-                  : "Edital retirado do ar (Contingência ativa)",
+                  : "Edital indisponível ao público externo",
               }
             )
           );
@@ -172,8 +172,8 @@ export default function EditalSsrPreviewBar({
               }}
             >
               {estaNoArParaPublico
-                ? "● NO AR — VISÍVEL AO PÚBLICO EXTERNO"
-                : "⊘ OCULTO DO PÚBLICO EXTERNO (PRÉ-VISUALIZAÇÃO SSR)"}
+                ? "● DISPONÍVEL NO PORTAL PÚBLICO"
+                : "⊘ INDISPONÍVEL AO PÚBLICO EXTERNO (PRÉ-VISUALIZAÇÃO SSR)"}
             </span>
             <span className="form-hint" style={{ margin: 0, fontWeight: 700 }}>
               Status normativo: <code>{status}</code> • Operador: <code>{actorId}</code>
@@ -184,7 +184,8 @@ export default function EditalSsrPreviewBar({
             {estaNoArParaPublico ? (
               <>
                 Esta é exatamente a visão pública ativa para cidadãos e candidatos. Em caso de
-                contingência urgente, você pode retirar o edital do ar imediatamente.
+                contingência, você pode tornar o edital indisponível para acesso externo
+                imediatamente.
               </>
             ) : ehRascunho ? (
               <>
@@ -196,10 +197,11 @@ export default function EditalSsrPreviewBar({
               </>
             ) : (
               <>
-                <strong>Edital fora da visualização externa:</strong> visitantes e candidatos não
-                enxergam esta página no momento
+                <strong>Edital indisponível para visualização externa:</strong> visitantes e
+                candidatos não enxergam esta página no momento
                 {ocultadoMotivo ? ` (Motivo: "${ocultadoMotivo}")` : ""}. Confira o conteúdo abaixo
-                e clique em <strong>Liberar Edital</strong> quando desejar colocá-lo no ar.
+                e clique em <strong>Liberar Edital</strong> quando desejar disponibilizá-lo no
+                portal.
               </>
             )}
           </p>
@@ -245,7 +247,7 @@ export default function EditalSsrPreviewBar({
               type="button"
               anyBusy={isBusy}
               loading={isActionBusy("preview-ocultar")}
-              loadingLabel="Retirando do ar..."
+              loadingLabel="Tornando indisponível..."
               className="btn-danger-outline"
               style={{ background: "#ffffff", cursor: "pointer" }}
               onClick={() =>
@@ -260,7 +262,7 @@ export default function EditalSsrPreviewBar({
                 })
               }
             >
-              Retirar do Ar (Contingência)
+              Tornar indisponível
             </AsyncActionButton>
           ) : null}
 
