@@ -7,9 +7,13 @@ export function middleware(request: NextRequest) {
 
   const isStaffPreviewEdital =
     pathname.startsWith("/editais/") && request.nextUrl.searchParams.has("preview");
+  const isStaffPreviewMarketing =
+    (pathname === "/" && request.nextUrl.searchParams.has("preview_marketing")) ||
+    (pathname.startsWith("/noticias/") && request.nextUrl.searchParams.has("preview"));
 
   if (
     isStaffPreviewEdital ||
+    isStaffPreviewMarketing ||
     pathname.startsWith("/candidato") ||
     pathname.startsWith("/gestao") ||
     pathname.startsWith("/api/candidato") ||
@@ -27,6 +31,8 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
+    "/noticias/:path*",
     "/candidato/:path*",
     "/editais/:path*",
     "/gestao/:path*",

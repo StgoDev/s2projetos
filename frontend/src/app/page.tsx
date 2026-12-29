@@ -1,4 +1,14 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import B2gInstitutionalSection from "@/components/marketing/B2gInstitutionalSection";
+import HeroEditorialStage from "@/components/marketing/HeroEditorialStage";
+import {
+  DEFAULT_MARKETING_VITRINE,
+  type MarketingVitrineResponse,
+} from "@/domain/marketing/MarketingTypes";
+import { STAFF_SESSION_COOKIE } from "@/lib/gestao-auth";
+
+export const dynamic = "force-dynamic";
 
 interface PublicCertameSummary {
   codigo: string;
@@ -36,7 +46,7 @@ async function fetchPublicEditais(): Promise<PublicCertameSummary[]> {
   const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
   try {
     const res = await fetch(`${baseUrl}/editais/`, {
-      next: { revalidate: 30, tags: ["public-editais"] },
+      cache: "no-store",
     });
     if (!res.ok) {
       return [];
@@ -44,6 +54,45 @@ async function fetchPublicEditais(): Promise<PublicCertameSummary[]> {
     return (await res.json()) as PublicCertameSummary[];
   } catch {
     return [];
+  }
+}
+
+async function fetchMarketingVitrine(
+  wantPreview: boolean
+): Promise<{ vitrine: MarketingVitrineResponse; isPreview: boolean }> {
+  const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+
+  if (wantPreview) {
+    const cookieStore = await cookies();
+    const staffToken = cookieStore.get(STAFF_SESSION_COOKIE)?.value;
+    if (staffToken) {
+      try {
+        const prev = await fetch(`${baseUrl}/gestao/marketing/preview-vitrine`, {
+          headers: { Authorization: `Bearer ${staffToken}` },
+          cache: "no-store",
+        });
+        if (prev.ok) {
+          return {
+            vitrine: (await prev.json()) as MarketingVitrineResponse,
+            isPreview: true,
+          };
+        }
+      } catch {
+        // Fallback para vitrine pública
+      }
+    }
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/marketing/vitrine`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { vitrine: DEFAULT_MARKETING_VITRINE, isPreview: false };
+    }
+    return { vitrine: (await res.json()) as MarketingVitrineResponse, isPreview: false };
+  } catch {
+    return { vitrine: DEFAULT_MARKETING_VITRINE, isPreview: false };
   }
 }
 
@@ -86,16 +135,30 @@ const PILARES_CAPACIDADE_INSTITUCIONAL = [
   },
 ];
 
-export default async function HomePage() {
-  const editais = await fetchPublicEditais();
+interface HomePageProps {
+  searchParams?: Promise<{ preview_marketing?: string }>;
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const sp = searchParams ? await searchParams : {};
+  const wantPreview = sp?.preview_marketing === "1";
+
+  const [editais, { vitrine, isPreview }] = await Promise.all([
+    fetchPublicEditais(),
+    fetchMarketingVitrine(wantPreview),
+  ]);
+
+  const inst = vitrine.institucional;
 
   const orgJsonLd = {
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: "S2 Projetos",
+    name: inst.nome_fantasia || "S2 Projetos",
+    legalName: inst.razao_social || "S2 Projetos",
     url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
-    description:
-      "Planejamento, organização e execução completa de Concursos Públicos e Processos Seletivos com segurança jurídica e transparência.",
+    email: inst.email_institucional || undefined,
+    telephone: inst.telefone_whatsapp || undefined,
+    description: inst.seo_descricao,
   };
 
   return (
@@ -105,53 +168,40 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
       />
 
-      {/* Hero Institucional */}
-      <section className="hero-banner" aria-labelledby="hero-heading">
-        <div className="hero-grid">
+      {isPreview ? (
+        <div
+          role="region"
+          aria-label="Modo de pré-visualização administrativa do Hero e Notícias"
+          style={{
+            backgroundColor: "var(--navy-950)",
+            color: "#ffffff",
+            padding: "0.75rem 1.15rem",
+            borderRadius: "var(--radius-md)",
+            marginBottom: "1rem",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+          }}
+        >
           <div>
-            <span className="hero-tag">
-              S2 Projetos • Organização de Concursos Públicos e Processos Seletivos
-            </span>
-            <h1 id="hero-heading" className="hero-title">
-              Capacidade técnica, segurança jurídica e organização completa para seleções públicas.
-            </h1>
-            <p className="hero-description">
-              Conduzimos todas as etapas do certame — da elaboração do edital ao resultado final
-              homologado — com equipe especializada, rigor legal, cumprimento estrito de prazos e
-              atendimento transparente aos candidatos e órgãos contratantes.
-            </p>
-            <div className="btn-group">
-              <Link href="/editais" className="btn-primary">
-                Ver Editais e Concursos ({editais.length})
-              </Link>
-              <Link href="/candidato" className="btn-secondary">
-                Entrar na Área do Candidato
-              </Link>
-            </div>
+            <strong>Prévia SSR • Palco do Hero &amp; Notícias de Marketing</strong> — Exibindo
+            inclusive destaques e comunicados ainda indisponíveis ao público externo.
           </div>
-
-          <aside className="hero-pillars" aria-label="Compromissos institucionais da S2 Projetos">
-            <h2>Compromissos em Cada Seleção</h2>
-            <ul className="pillar-list">
-              <li className="pillar-item">
-                <strong>Gestão Completa da Demanda</strong>
-                Estrutura preparada para planejar, receber inscrições, aplicar avaliações, julgar
-                recursos e entregar o resultado pronto para convocação.
-              </li>
-              <li className="pillar-item">
-                <strong>Impessoalidade e Rigor Avaliativo</strong>
-                Bancas qualificadas por área de atuação e correção sem identificação do candidato,
-                assegurando igualdade de condições a todos os participantes.
-              </li>
-              <li className="pillar-item">
-                <strong>Sigilo e Conformidade Legal</strong>
-                Publicações oficiais com código de autenticidade e guarda protegida de documentos e
-                laudos médicos em conformidade com a LGPD.
-              </li>
-            </ul>
-          </aside>
+          <Link href="/gestao/marketing" className="btn-secondary">
+            ← Voltar ao Painel de Marketing
+          </Link>
         </div>
-      </section>
+      ) : null}
+
+      {/* Palco Editorial Dinâmico do Hero (Destaque Principal + Mural de Notícias) */}
+      <HeroEditorialStage
+        institucional={inst}
+        destaquesHero={vitrine.destaques_hero}
+        noticiasHero={vitrine.noticias_hero}
+        modoPreview={isPreview}
+      />
 
       {/* Hub Intuitivo de Links Públicos e do Candidato */}
       <section id="acessos-rapidos" className="section-block" aria-labelledby="acessos-heading">
@@ -297,7 +347,7 @@ export default async function HomePage() {
         )}
       </section>
 
-      {/* Apresentação Institucional & Capacidade de Atendimento */}
+      {/* Apresentação Institucional, Capacidade Técnica & Canal Executivo B2G */}
       <section id="sobre" className="section-block" aria-labelledby="sobre-heading">
         <div className="section-header">
           <span className="section-eyebrow">
@@ -308,10 +358,11 @@ export default async function HomePage() {
             pontualidade
           </h2>
           <p className="section-lead">
-            A <strong>S2 Projetos</strong> atua como parceira estratégica da Administração Pública
-            na realização de Concursos Públicos e Processos Seletivos Simplificados. Combinamos
-            gestão especializada, equipe multidisciplinar e plataforma própria para entregar
-            certames organizados, seguros contra questionamentos e alinhados ao interesse público.
+            A <strong>{inst.nome_fantasia || "S2 Projetos"}</strong> atua como parceira estratégica
+            da Administração Pública na realização de Concursos Públicos e Processos Seletivos
+            Simplificados. Combinamos gestão especializada, equipe multidisciplinar e plataforma
+            própria para entregar certames organizados, seguros contra questionamentos e alinhados
+            ao interesse público.
           </p>
         </div>
 
@@ -324,6 +375,13 @@ export default async function HomePage() {
             </article>
           ))}
         </div>
+
+        <B2gInstitutionalSection
+          nomeFantasia={inst.nome_fantasia || "S2 Projetos"}
+          emailInstitucional={inst.email_institucional}
+          telefoneWhatsapp={inst.telefone_whatsapp}
+          horarioAtendimentoBrt={inst.horario_atendimento_brt}
+        />
       </section>
     </>
   );

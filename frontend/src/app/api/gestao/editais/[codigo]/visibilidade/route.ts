@@ -51,7 +51,10 @@ export async function POST(
 
     if (upstream.ok) {
       revalidateTag("public-editais");
+      revalidateTag("public-marketing");
       revalidatePath("/");
+      revalidatePath("/noticias");
+      revalidatePath("/noticias/[slug]", "page");
       revalidatePath("/editais");
       revalidatePath("/editais/[slug]", "page");
       if (typeof parsed.slug === "string" && parsed.slug) {

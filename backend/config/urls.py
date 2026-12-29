@@ -19,6 +19,8 @@ from apps.editais.gestao_api import router as gestao_editais_router
 from apps.financeiro.api import router as financeiro_router
 from apps.inscricoes.api import router as inscricoes_router
 from apps.inscricoes.gestao_api import router as gestao_inscricoes_router
+from apps.marketing.api import router as marketing_router
+from apps.marketing.gestao_api import router as gestao_marketing_router
 from apps.recursos.api import router as recursos_router
 from apps.recursos.gestao_api import router as gestao_recursos_router
 
@@ -35,6 +37,7 @@ api.add_router("/financeiro/", financeiro_router)
 api.add_router("/avaliacao/", avaliacao_router)
 api.add_router("/recursos/", recursos_router)
 api.add_router("/convocacao/", convocacao_router)
+api.add_router("/marketing/", marketing_router)
 
 # Rotas administrativas Headless consumidas exclusivamente pelo Next.js BFF (/gestao)
 api.add_router("/gestao/auth/", gestao_auth_router)
@@ -44,6 +47,7 @@ api.add_router("/gestao/avaliacao/", gestao_avaliacao_router)
 api.add_router("/gestao/recursos/", gestao_recursos_router)
 api.add_router("/gestao/convocacao/", gestao_convocacao_router)
 api.add_router("/gestao/auditoria/", gestao_auditoria_router)
+api.add_router("/gestao/marketing/", gestao_marketing_router)
 
 
 @api.get("/status", auth=None)

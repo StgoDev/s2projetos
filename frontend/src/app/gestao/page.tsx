@@ -181,6 +181,26 @@ export default async function GestaoInternaPage({
             </Link>
           </article>
         ) : null}
+
+        {hasAnyStaffRole(operador.roles, [
+          "MARKETING_COMUNICACAO",
+          "GESTOR_EDITAL",
+          "HOMOLOGADOR",
+          "AUDITOR_CONTROLE_INTERNO",
+        ]) ? (
+          <article className="portal-card">
+            <div>
+              <h3>Marketing, Notícias do Hero &amp; Tráfego</h3>
+              <p>
+                Gerencie os destaques e notícias do palco principal da Home, dados oficiais da
+                empresa, links UTM, funil de tráfego LGPD e solicitações B2G de órgãos públicos.
+              </p>
+            </div>
+            <Link href="/gestao/marketing" className="btn-solid-brand">
+              Abrir Painel de Marketing e Vitrine
+            </Link>
+          </article>
+        ) : null}
       </div>
     </section>
   );

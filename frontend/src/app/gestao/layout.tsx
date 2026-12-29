@@ -73,6 +73,21 @@ const MENU_GROUPS: RawNavGroup[] = [
       },
     ],
   },
+  {
+    groupLabel: "Marketing & Institucional",
+    items: [
+      {
+        href: "/gestao/marketing",
+        label: "Hero, Notícias, Dados & Tráfego",
+        roles: [
+          "MARKETING_COMUNICACAO",
+          "GESTOR_EDITAL",
+          "HOMOLOGADOR",
+          "AUDITOR_CONTROLE_INTERNO",
+        ],
+      },
+    ],
+  },
 ];
 
 export default async function GestaoLayout({ children }: { children: ReactNode }) {

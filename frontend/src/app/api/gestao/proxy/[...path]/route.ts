@@ -49,9 +49,16 @@ async function forwardToStaffApi(
       parsed = { detail: respText || "Erro inesperado na API." };
     }
 
-    if (upstream.ok && hasBody && subPath.startsWith("editais")) {
+    if (
+      upstream.ok &&
+      hasBody &&
+      (subPath.startsWith("editais") || subPath.startsWith("marketing"))
+    ) {
       revalidateTag("public-editais");
+      revalidateTag("public-marketing");
       revalidatePath("/");
+      revalidatePath("/noticias");
+      revalidatePath("/noticias/[slug]", "page");
       revalidatePath("/editais");
       revalidatePath("/editais/[slug]", "page");
       revalidatePath("/candidato");

@@ -18,6 +18,7 @@ class SystemRole(models.TextChoices):
     HOMOLOGADOR = "HOMOLOGADOR", "Homologador de Publicações e Resultados"
     FINANCEIRO = "FINANCEIRO", "Financeiro e Arrecadação"
     RH_ORGAO = "RH_ORGAO", "RH do Órgão Contratante"
+    MARKETING_COMUNICACAO = "MARKETING_COMUNICACAO", "Marketing e Comunicação Institucional"
     AUDITOR_CONTROLE_INTERNO = "AUDITOR_CONTROLE_INTERNO", "Auditoria e Controle Interno"
 
 

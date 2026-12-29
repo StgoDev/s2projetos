@@ -94,6 +94,13 @@ ACTION_LABELS: dict[str, str] = {
     "PRODUCTION_RBAC_BOOTSTRAPPED": "Provisionamento Inicial de Perfis RBAC",
     "REAL_PDF_BASELINE_SEEDED": "Carga Normativa Inicial de Edital Homologado",
     "LEGACY_DEMO_CERTAME_ARCHIVED": "Arquivamento Auditado de Certame Demonstrativo",
+    "MARKETING_CONFIG_UPDATED": "Atualização de Dados Oficiais e Tags de Marketing",
+    "MARKETING_PUBLICACAO_CREATED": "Criação de Notícia / Campanha do Hero",
+    "MARKETING_PUBLICACAO_UPDATED": "Edição de Notícia / Campanha do Hero",
+    "MARKETING_PUBLICACAO_VISIBILITY_CHANGED": "Alteração de Disponibilidade de Notícia/Campanha",
+    "MARKETING_PUBLICACAO_ARCHIVED": "Arquivamento de Notícia / Campanha de Marketing",
+    "B2G_PROPOSAL_REQUESTED": "Solicitação Institucional de Proposta por Órgão Público",
+    "B2G_PROPOSAL_STATUS_CHANGED": "Atualização de Atendimento B2G de Órgão Público",
 }
 
 ENTITY_TYPE_LABELS: dict[str, str] = {
@@ -117,6 +124,9 @@ ENTITY_TYPE_LABELS: dict[str, str] = {
     "LoteConvocacao": "Lote de Convocação RH",
     "ItemConvocacao": "Convocação Individual de Vaga",
     "SystemBootstrap": "Inicialização da Plataforma",
+    "ConfiguracaoInstitucionalMarketing": "Dados Oficiais & Configuração de Marketing",
+    "PublicacaoMarketing": "Notícia / Campanha do Hero",
+    "SolicitacaoPropostaOrgao": "Solicitação B2G de Órgão Público",
 }
 
 SYSTEM_ACTOR_DESCRIPTIONS: dict[str, tuple[str, str]] = {
