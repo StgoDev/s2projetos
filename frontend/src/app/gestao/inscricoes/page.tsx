@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import type {
+  InscricoesPaginatedResponse,
+  IsencoesPaginatedResponse,
+} from "@/domain/inscricoes/InscricoesManagementTypes";
 import { hasAnyStaffRole, requireStaffSession, staffBackendGet } from "@/lib/gestao-auth";
 import GestaoInscricoesClient from "./GestaoInscricoesClient";
 
@@ -10,18 +14,7 @@ export const metadata: Metadata = {
 };
 
 interface PanoramaInscFinanceiro {
-  inscricoes: {
-    id: string;
-    protocolo: string;
-    certame_codigo: string;
-    cargo_codigo: string;
-    candidato_nome: string;
-    cpf_mascarado: string;
-    modalidade: string;
-    status: string;
-    comprovante_pendente?: boolean;
-    cci_emitido: boolean;
-  }[];
+  inscricoes_pagina: InscricoesPaginatedResponse;
   comprovantes_pendentes: {
     inscricao_id: string;
     documento_id: string;
@@ -38,14 +31,7 @@ interface PanoramaInscFinanceiro {
     arquivo_sha256: string;
     enviado_em: string;
   }[];
-  isencoes: {
-    id: string;
-    protocolo: string;
-    candidato_nome: string;
-    cpf_mascarado: string;
-    hipotese_legal: string;
-    status: string;
-  }[];
+  isencoes_pagina: IsencoesPaginatedResponse;
   arrecadacao: {
     certame_codigo: string;
     certame_titulo: string;
@@ -54,6 +40,41 @@ interface PanoramaInscFinanceiro {
     total_arrecadado: string;
   }[];
 }
+
+const EMPTY_INSCRICOES_PAGE: InscricoesPaginatedResponse = {
+  items: [],
+  page: 1,
+  page_size: 25,
+  total_items: 0,
+  total_pages: 1,
+  has_previous: false,
+  has_next: false,
+  resumo: {
+    total_ativas: 0,
+    total_filtrado: 0,
+    confirmadas: 0,
+    aguardando_pagamento: 0,
+    isencao_em_analise: 0,
+  },
+  certames_disponiveis: [],
+};
+
+const EMPTY_ISENCOES_PAGE: IsencoesPaginatedResponse = {
+  items: [],
+  page: 1,
+  page_size: 25,
+  total_items: 0,
+  total_pages: 1,
+  has_previous: false,
+  has_next: false,
+  status_filtro_aplicado: "PENDENTE",
+  contadores: {
+    pendentes: 0,
+    deferidas: 0,
+    indeferidas: 0,
+    todas: 0,
+  },
+};
 
 export default async function GestaoInscricoesPage() {
   const { session, token } = await requireStaffSession([
@@ -75,18 +96,18 @@ export default async function GestaoInscricoesPage() {
       <div className="section-header" style={{ marginBottom: "1.25rem" }}>
         <span className="section-eyebrow">Módulo Administrativo 02 • Operação &amp; Receita</span>
         <h1 id="gestao-insc-heading" className="section-title">
-          Inscrições, Comprovantes, Isenções e Conciliação Financeira
+          Inscrições, Isenções, Comprovantes e Conciliação Financeira
         </h1>
         <p className="section-lead">
-          Conferência auditada de comprovantes enviados pelos candidatos, triagem de isenções,
-          disparo de CCI e painel contábil por certame.
+          Gestão paginada de alta demanda com ordem cronológica e horário oficial BRT, triagem
+          individual e em lote de isenções, conferência de comprovantes e disparo de CCI.
         </p>
       </div>
 
       <GestaoInscricoesClient
-        inscricoes={dados?.inscricoes || []}
+        inscricoesPagina={dados?.inscricoes_pagina || EMPTY_INSCRICOES_PAGE}
         comprovantesPendentes={dados?.comprovantes_pendentes || []}
-        isencoes={dados?.isencoes || []}
+        isencoesPagina={dados?.isencoes_pagina || EMPTY_ISENCOES_PAGE}
         arrecadacao={dados?.arrecadacao || []}
         canJudge={canJudge}
         canReconcileFinance={canReconcileFinance}

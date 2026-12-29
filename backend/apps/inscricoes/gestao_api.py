@@ -1,5 +1,7 @@
 """API Administrativa de Inscrições, Isenções, Atendimento Especial, Comprovantes e Financeiro."""
 
+from __future__ import annotations
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse
@@ -17,12 +19,19 @@ from apps.financeiro.models import (
 )
 from apps.inscricoes.models import (
     AtendimentoEspecializado,
-    CategoriaDocumento,
     DocumentoCandidato,
     Inscricao,
     InscricaoStatus,
     SolicitacaoIsencao,
     StatusAnalise,
+)
+from apps.inscricoes.services import (
+    InscricaoListItemDTO,
+    InscricaoQueryService,
+    IsencaoTriageItemDTO,
+    IsencaoTriageService,
+    PaginatedInscricoesDTO,
+    PaginatedIsencoesDTO,
 )
 from apps.inscricoes.tasks import emitir_cci_inscricao_task
 
@@ -31,20 +40,56 @@ router = Router(tags=["Gestão Interna — Inscrições & Financeiro"], auth=sta
 
 class InscricaoAdminRowOut(Schema):
     id: str
+    numero_ordem: int = 1
     protocolo: str
+    created_at: str = ""
+    data_brt: str = ""
+    hora_brt: str = ""
+    data_hora_brt: str = ""
     certame_codigo: str
+    certame_titulo: str = ""
     cargo_codigo: str
+    cargo_nome: str = ""
     candidato_nome: str
     cpf_mascarado: str
+    candidato_email: str = ""
     modalidade: str
     status: str
     comprovante_pendente: bool = False
+    possui_pagamento_confirmado: bool = False
+    permite_excluir: bool = True
+    motivo_bloqueio_exclusao: str = ""
     cci_emitido: bool
+
+
+class InscricaoSummaryOut(Schema):
+    total_ativas: int
+    total_filtrado: int
+    confirmadas: int
+    aguardando_pagamento: int
+    isencao_em_analise: int
+
+
+class CertameFilterOptionOut(Schema):
+    codigo: str
+    titulo: str
+
+
+class InscricoesPaginadasOut(Schema):
+    items: list[InscricaoAdminRowOut]
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+    has_previous: bool
+    has_next: bool
+    resumo: InscricaoSummaryOut
+    certames_disponiveis: list[CertameFilterOptionOut]
 
 
 class ComprovantePagamentoPendenteOut(Schema):
     inscricao_id: str
-    documento_id: str
+    documento_id: str = ""
     protocolo: str
     certame_codigo: str
     cargo_codigo: str
@@ -61,11 +106,42 @@ class ComprovantePagamentoPendenteOut(Schema):
 
 class IsencaoPendenteOut(Schema):
     id: str
+    numero_ordem: int = 1
+    inscricao_id: str = ""
     protocolo: str
+    certame_codigo: str = ""
+    cargo_codigo: str = ""
     candidato_nome: str
     cpf_mascarado: str
     hipotese_legal: str
     status: str
+    solicitado_data_brt: str = ""
+    solicitado_hora_brt: str = ""
+    solicitado_data_hora_brt: str = ""
+    comprovante_doc_id: str = ""
+    comprovante_formato: str = ""
+    parecer: str = ""
+    analisado_por_id: str = ""
+    analisado_em_brt: str = ""
+
+
+class IsencaoCountersOut(Schema):
+    pendentes: int
+    deferidas: int
+    indeferidas: int
+    todas: int
+
+
+class IsencoesPaginadasOut(Schema):
+    items: list[IsencaoPendenteOut]
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+    has_previous: bool
+    has_next: bool
+    status_filtro_aplicado: str
+    contadores: IsencaoCountersOut
 
 
 class AtendimentoPendenteOut(Schema):
@@ -86,8 +162,10 @@ class ResumoFinanceiroCertameOut(Schema):
 
 class PanoramaInscricoesFinanceiroOut(Schema):
     inscricoes: list[InscricaoAdminRowOut]
+    inscricoes_pagina: InscricoesPaginadasOut
     comprovantes_pendentes: list[ComprovantePagamentoPendenteOut]
     isencoes: list[IsencaoPendenteOut]
+    isencoes_pagina: IsencoesPaginadasOut
     atendimentos: list[AtendimentoPendenteOut]
     arrecadacao: list[ResumoFinanceiroCertameOut]
 
@@ -97,9 +175,110 @@ class DecisaoAnaliseIn(Schema):
     parecer: str
 
 
+class DecisaoIsencaoLoteIn(Schema):
+    isencao_ids: list[str]
+    deferido: bool
+    parecer: str
+
+
+class ExcluirInscricaoIn(Schema):
+    motivo: str
+
+
 class DecisaoComprovantePagamentoIn(Schema):
     aprovar: bool
     observacao: str = ""
+
+
+def _serialize_inscricao_item(dto: InscricaoListItemDTO) -> InscricaoAdminRowOut:
+    return InscricaoAdminRowOut(
+        id=dto.id,
+        numero_ordem=dto.numero_ordem,
+        protocolo=dto.protocolo,
+        created_at=dto.created_at_iso,
+        data_brt=dto.data_brt,
+        hora_brt=dto.hora_brt,
+        data_hora_brt=dto.data_hora_brt,
+        certame_codigo=dto.certame_codigo,
+        certame_titulo=dto.certame_titulo,
+        cargo_codigo=dto.cargo_codigo,
+        cargo_nome=dto.cargo_nome,
+        candidato_nome=dto.candidato_nome,
+        cpf_mascarado=dto.cpf_mascarado,
+        candidato_email=dto.candidato_email,
+        modalidade=dto.modalidade,
+        status=dto.status,
+        comprovante_pendente=dto.comprovante_pendente,
+        possui_pagamento_confirmado=dto.possui_pagamento_confirmado,
+        permite_excluir=dto.permite_excluir,
+        motivo_bloqueio_exclusao=dto.motivo_bloqueio_exclusao,
+        cci_emitido=dto.cci_emitido,
+    )
+
+
+def _serialize_inscricoes_page(res: PaginatedInscricoesDTO) -> InscricoesPaginadasOut:
+    return InscricoesPaginadasOut(
+        items=[_serialize_inscricao_item(it) for it in res.items],
+        page=res.page,
+        page_size=res.page_size,
+        total_items=res.total_items,
+        total_pages=res.total_pages,
+        has_previous=res.has_previous,
+        has_next=res.has_next,
+        resumo=InscricaoSummaryOut(
+            total_ativas=res.resumo.total_ativas,
+            total_filtrado=res.resumo.total_filtrado,
+            confirmadas=res.resumo.confirmadas,
+            aguardando_pagamento=res.resumo.aguardando_pagamento,
+            isencao_em_analise=res.resumo.isencao_em_analise,
+        ),
+        certames_disponiveis=[
+            CertameFilterOptionOut(codigo=cod, titulo=tit)
+            for cod, tit in res.certames_disponiveis
+        ],
+    )
+
+
+def _serialize_isencao_item(dto: IsencaoTriageItemDTO) -> IsencaoPendenteOut:
+    return IsencaoPendenteOut(
+        id=dto.id,
+        numero_ordem=dto.numero_ordem,
+        inscricao_id=dto.inscricao_id,
+        protocolo=dto.protocolo,
+        certame_codigo=dto.certame_codigo,
+        cargo_codigo=dto.cargo_codigo,
+        candidato_nome=dto.candidato_nome,
+        cpf_mascarado=dto.cpf_mascarado,
+        hipotese_legal=dto.hipotese_legal,
+        status=dto.status,
+        solicitado_data_brt=dto.solicitado_data_brt,
+        solicitado_hora_brt=dto.solicitado_hora_brt,
+        solicitado_data_hora_brt=dto.solicitado_data_hora_brt,
+        comprovante_doc_id=dto.comprovante_doc_id,
+        comprovante_formato=dto.comprovante_formato,
+        parecer=dto.parecer,
+        analisado_por_id=dto.analisado_por_id,
+        analisado_em_brt=dto.analisado_em_brt,
+    )
+
+
+def _serialize_isencoes_page(res: PaginatedIsencoesDTO) -> IsencoesPaginadasOut:
+    return IsencoesPaginadasOut(
+        items=[_serialize_isencao_item(it) for it in res.items],
+        page=res.page,
+        page_size=res.page_size,
+        total_items=res.total_items,
+        total_pages=res.total_pages,
+        has_previous=res.has_previous,
+        has_next=res.has_next,
+        status_filtro_aplicado=res.status_filtro_aplicado,
+        contadores=IsencaoCountersOut(
+            pendentes=res.contadores.pendentes,
+            deferidas=res.contadores.deferidas,
+            indeferidas=res.contadores.indeferidas,
+            todas=res.contadores.todas,
+        ),
+    )
 
 
 @router.get("/", response=PanoramaInscricoesFinanceiroOut)
@@ -113,89 +292,22 @@ def listar_inscricoes_e_financeiro(request: HttpRequest):
         SystemRole.AUDITOR_CONTROLE_INTERNO,
     )
 
-    inscricoes_list = list(
-        Inscricao.objects.select_related("certame", "cargo", "candidato")
-        .prefetch_related("cobrancas", "documentos")
-        .filter(archived_at__isnull=True)
-        .order_by("-created_at")[:100]
-    )
+    insc_service = InscricaoQueryService()
+    isencao_service = IsencaoTriageService()
 
-    comprovantes_pendentes: list[ComprovantePagamentoPendenteOut] = []
-    inscricoes_out: list[InscricaoAdminRowOut] = []
+    insc_page_dto = insc_service.query_paginated(page=1, page_size=25)
+    isencao_page_dto = isencao_service.query_paginated(page=1, page_size=25, status=None)
+    insc_page_out = _serialize_inscricoes_page(insc_page_dto)
+    isencao_page_out = _serialize_isencoes_page(isencao_page_dto)
 
-    for i in inscricoes_list:
-        comp_doc = next(
-            (
-                d
-                for d in sorted(
-                    i.documentos.all(),
-                    key=lambda item: item.created_at,
-                    reverse=True,
-                )
-                if d.archived_at is None
-                and d.categoria == CategoriaDocumento.COMPROVANTE_PAGAMENTO
-            ),
-            None,
-        )
-        tem_comp_pendente = (
-            i.status == InscricaoStatus.AGUARDANDO_PAGAMENTO and comp_doc is not None
-        )
+    comprovantes_pendentes = [
+        ComprovantePagamentoPendenteOut(**row)
+        for row in insc_service.list_pending_payment_receipts()
+    ]
 
-        if tem_comp_pendente and comp_doc is not None:
-            cob = next(
-                (
-                    c
-                    for c in sorted(
-                        i.cobrancas.all(),
-                        key=lambda item: item.created_at,
-                        reverse=True,
-                    )
-                    if c.archived_at is None
-                ),
-                None,
-            )
-            comprovantes_pendentes.append(
-                ComprovantePagamentoPendenteOut(
-                    inscricao_id=str(i.pk),
-                    documento_id=str(comp_doc.pk),
-                    protocolo=i.protocolo,
-                    certame_codigo=i.certame.codigo,
-                    cargo_codigo=i.cargo.codigo,
-                    candidato_nome=i.candidato.nome_exibicao,
-                    cpf_mascarado=i.candidato.cpf_mascarado,
-                    nosso_numero=cob.nosso_numero if cob else "—",
-                    metodo_pagamento=cob.metodo if cob else "BOLETO",
-                    valor_nominal=str(cob.valor_nominal if cob else i.cargo.taxa_inscricao),
-                    content_type=comp_doc.content_type,
-                    tamanho_bytes=comp_doc.tamanho_bytes,
-                    arquivo_sha256=comp_doc.arquivo_sha256,
-                    enviado_em=comp_doc.created_at.isoformat(),
-                )
-            )
-
-        inscricoes_out.append(
-            InscricaoAdminRowOut(
-                id=str(i.pk),
-                protocolo=i.protocolo,
-                certame_codigo=i.certame.codigo,
-                cargo_codigo=i.cargo.codigo,
-                candidato_nome=i.candidato.nome_exibicao,
-                cpf_mascarado=i.candidato.cpf_mascarado,
-                modalidade=i.modalidade_solicitada,
-                status=i.status,
-                comprovante_pendente=tem_comp_pendente,
-                cci_emitido=bool(i.cci_sha256),
-            )
-        )
-
-    isencoes = (
-        SolicitacaoIsencao.objects.select_related("inscricao", "inscricao__candidato")
-        .filter(archived_at__isnull=True)
-        .order_by("status", "-created_at")
-    )
     atendimentos = (
         AtendimentoEspecializado.objects.select_related("inscricao", "inscricao__candidato")
-        .filter(archived_at__isnull=True)
+        .filter(archived_at__isnull=True, inscricao__archived_at__isnull=True)
         .order_by("status", "-created_at")
     )
     certames = Certame.objects.filter(archived_at__isnull=True).order_by("-created_at")
@@ -213,19 +325,11 @@ def listar_inscricoes_e_financeiro(request: HttpRequest):
         )
 
     return PanoramaInscricoesFinanceiroOut(
-        inscricoes=inscricoes_out,
+        inscricoes=insc_page_out.items,
+        inscricoes_pagina=insc_page_out,
         comprovantes_pendentes=comprovantes_pendentes,
-        isencoes=[
-            IsencaoPendenteOut(
-                id=str(iso.pk),
-                protocolo=iso.inscricao.protocolo,
-                candidato_nome=iso.inscricao.candidato.nome_exibicao,
-                cpf_mascarado=iso.inscricao.candidato.cpf_mascarado,
-                hipotese_legal=iso.hipotese_legal,
-                status=iso.status,
-            )
-            for iso in isencoes
-        ],
+        isencoes=isencao_page_out.items,
+        isencoes_pagina=isencao_page_out,
         atendimentos=[
             AtendimentoPendenteOut(
                 id=str(at.pk),
@@ -238,6 +342,132 @@ def listar_inscricoes_e_financeiro(request: HttpRequest):
         ],
         arrecadacao=arrecadacao,
     )
+
+
+@router.get("/registros", response=InscricoesPaginadasOut)
+def consultar_inscricoes_paginadas(
+    request: HttpRequest,
+    page: int = 1,
+    page_size: int = 25,
+    q: str = "",
+    certame_codigo: str = "",
+    status: str = "",
+    modalidade: str = "",
+    data_inicio: str = "",
+    data_fim: str = "",
+    ordenacao: str = "recentes",
+):
+    """Consulta paginada de alta demanda das inscrições com Nº de Ordem e Data/Hora BRT."""
+    principal: StaffPrincipal = request.auth
+    require_staff_roles(
+        principal,
+        SystemRole.GESTOR_EDITAL,
+        SystemRole.FINANCEIRO,
+        SystemRole.HOMOLOGADOR,
+        SystemRole.AUDITOR_CONTROLE_INTERNO,
+    )
+    service = InscricaoQueryService()
+    try:
+        dto = service.query_paginated(
+            page=page,
+            page_size=page_size,
+            q=q,
+            certame_codigo=certame_codigo,
+            status=status,
+            modalidade=modalidade,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+            ordenacao=ordenacao,
+        )
+    except ValueError as exc:
+        raise HttpError(400, "Data inválida. Utilize o formato AAAA-MM-DD.") from exc
+    return _serialize_inscricoes_page(dto)
+
+
+@router.post("/{inscricao_id}/excluir")
+def excluir_inscricao_administrativamente(
+    request: HttpRequest,
+    inscricao_id: str,
+    payload: ExcluirInscricaoIn,
+):
+    """Arquiva administrativamente a inscrição mediante motivo auditado sem afetar o candidato."""
+    principal: StaffPrincipal = request.auth
+    role = require_staff_roles(
+        principal,
+        SystemRole.GESTOR_EDITAL,
+        SystemRole.HOMOLOGADOR,
+    )
+    insc = get_object_or_404(Inscricao, pk=inscricao_id, archived_at__isnull=True)
+    try:
+        insc.excluir_administrativamente(
+            motivo=payload.motivo,
+            actor_id=principal.actor_id,
+            actor_role=role,
+        )
+    except ValidationError as exc:
+        msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+        raise HttpError(422, msg) from exc
+
+    return {
+        "ok": True,
+        "id": str(insc.pk),
+        "protocolo": insc.protocolo,
+        "status": insc.status,
+    }
+
+
+@router.get("/isencoes", response=IsencoesPaginadasOut)
+def consultar_isencoes_paginadas(
+    request: HttpRequest,
+    page: int = 1,
+    page_size: int = 25,
+    status: str = "TODAS",
+    q: str = "",
+    certame_codigo: str = "",
+    ordenacao: str = "fila_fifo",
+):
+    """Consulta paginada de solicitações de isenção com contadores por status e anexo privado."""
+    principal: StaffPrincipal = request.auth
+    require_staff_roles(
+        principal,
+        SystemRole.GESTOR_EDITAL,
+        SystemRole.FINANCEIRO,
+        SystemRole.HOMOLOGADOR,
+        SystemRole.AUDITOR_CONTROLE_INTERNO,
+    )
+    service = IsencaoTriageService()
+    dto = service.query_paginated(
+        page=page,
+        page_size=page_size,
+        status=status,
+        q=q,
+        certame_codigo=certame_codigo,
+        ordenacao=ordenacao,
+    )
+    return _serialize_isencoes_page(dto)
+
+
+@router.post("/isencoes/decidir-lote")
+def decidir_solicitacoes_isencao_em_lote(
+    request: HttpRequest,
+    payload: DecisaoIsencaoLoteIn,
+):
+    """Julga em lote solicitações de isenção pendentes com auditoria individual e global."""
+    principal: StaffPrincipal = request.auth
+    role = require_staff_roles(principal, SystemRole.GESTOR_EDITAL, SystemRole.HOMOLOGADOR)
+    try:
+        resultado = IsencaoTriageService.decidir_em_lote(
+            isencao_ids=payload.isencao_ids,
+            deferido=payload.deferido,
+            parecer=payload.parecer,
+            actor_id=principal.actor_id,
+            actor_role=role,
+        )
+    except ValidationError as exc:
+        msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+        raise HttpError(422, msg) from exc
+
+    return {"ok": True, **resultado}
 
 
 @router.get("/documentos/{doc_id}/visualizar")

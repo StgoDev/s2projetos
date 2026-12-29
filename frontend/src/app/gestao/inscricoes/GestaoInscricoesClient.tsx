@@ -5,21 +5,16 @@ import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import SuspendedNotice from "@/components/SuspendedNotice";
+import type {
+  InscricoesPaginatedResponse,
+  IsencoesPaginatedResponse,
+} from "@/domain/inscricoes/InscricoesManagementTypes";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
+import InscricoesPaginatedSection from "./InscricoesPaginatedSection";
+import IsencoesTriageSection from "./IsencoesTriageSection";
 
-interface InscricaoRow {
-  id: string;
-  protocolo: string;
-  certame_codigo: string;
-  cargo_codigo: string;
-  candidato_nome: string;
-  cpf_mascarado: string;
-  modalidade: string;
-  status: string;
-  comprovante_pendente?: boolean;
-  cci_emitido: boolean;
-}
+type OperationalPanelKey = "INSCRICOES" | "ISENCOES" | "COMPROVANTES" | "ARRECADACAO";
 
 interface ComprovantePendenteRow {
   inscricao_id: string;
@@ -38,15 +33,6 @@ interface ComprovantePendenteRow {
   enviado_em: string;
 }
 
-interface IsencaoRow {
-  id: string;
-  protocolo: string;
-  candidato_nome: string;
-  cpf_mascarado: string;
-  hipotese_legal: string;
-  status: string;
-}
-
 interface ArrecadacaoRow {
   certame_codigo: string;
   certame_titulo: string;
@@ -56,23 +42,31 @@ interface ArrecadacaoRow {
 }
 
 interface Props {
-  inscricoes: InscricaoRow[];
+  inscricoesPagina: InscricoesPaginatedResponse;
   comprovantesPendentes: ComprovantePendenteRow[];
-  isencoes: IsencaoRow[];
+  isencoesPagina: IsencoesPaginatedResponse;
   arrecadacao: ArrecadacaoRow[];
   canJudge: boolean;
   canReconcileFinance: boolean;
 }
 
 export default function GestaoInscricoesClient({
-  inscricoes,
+  inscricoesPagina,
   comprovantesPendentes,
-  isencoes,
+  isencoesPagina,
   arrecadacao,
   canJudge,
   canReconcileFinance,
 }: Props) {
   const { opState, isBusy, isActionBusy, runAction } = useAsyncAction();
+  const [activePanel, setActivePanel] = useState<OperationalPanelKey>("INSCRICOES");
+  const [totalInscricoesBadge, setTotalInscricoesBadge] = useState<number>(
+    inscricoesPagina.resumo.total_ativas
+  );
+  const [pendentesIsencaoBadge, setPendentesIsencaoBadge] = useState<number>(
+    isencoesPagina.contadores.pendentes
+  );
+
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
   const [ajudaNotice, setAjudaNotice] = useState<SystemNotice | null>(null);
@@ -80,7 +74,7 @@ export default function GestaoInscricoesClient({
   function abrirAjudaConciliacao() {
     setAjudaNotice(
       SystemNotice.help(
-        "Nesta fila aparecem os comprovantes enviados pelos candidatos que estão com inscrição aguardando baixa financeira.",
+        "Nesta fila aparecem todos os comprovantes enviados pelos candidatos que estão com inscrição aguardando baixa financeira.",
         {
           title: "Como conferir e baixar comprovantes de pagamento",
           guidance:
@@ -89,6 +83,7 @@ export default function GestaoInscricoesClient({
       )
     );
   }
+
   const [recusaAlvo, setRecusaAlvo] = useState<ComprovantePendenteRow | null>(null);
   const [motivoRecusa, setMotivoRecusa] = useState(
     "Comprovante ilegível ou correspondente a mero agendamento não efetivado."
@@ -178,42 +173,6 @@ export default function GestaoInscricoesClient({
     );
   }
 
-  async function decidirIsencao(id: string, deferido: boolean) {
-    setErro("");
-    setMsg("");
-    await runAction(
-      `isencao-${id}-${deferido ? "sim" : "nao"}`,
-      deferido
-        ? "Registrando deferimento da solicitação de isenção"
-        : "Registrando indeferimento da solicitação de isenção",
-      async () => {
-        try {
-          const resp = await fetch(`/api/gestao/proxy/inscricoes/isencoes/${id}/decidir`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              deferido,
-              parecer: deferido
-                ? "Documentação comprobatória validada conforme requisitos do edital."
-                : "Requisitos documentais não atendidos no prazo regulamentar.",
-            }),
-          });
-          const data = await resp.json();
-          if (!resp.ok) {
-            setErro(data?.detail || "Falha ao registrar decisão de isenção.");
-            return false;
-          }
-          setMsg(`Solicitação de isenção atualizada para ${data.status}.`);
-          return true;
-        } catch {
-          setErro("Erro de conexão ao registrar decisão.");
-          return false;
-        }
-      },
-      { refreshOnSuccess: true }
-    );
-  }
-
   async function enfileirarCci(certameCodigo: string) {
     setErro("");
     setMsg("");
@@ -241,6 +200,42 @@ export default function GestaoInscricoesClient({
     );
   }
 
+  const navTabs: Array<{
+    key: OperationalPanelKey;
+    label: string;
+    badge: string;
+    urgent?: boolean;
+  }> = [
+    {
+      key: "INSCRICOES",
+      label: "Inscrições Registradas",
+      badge: String(totalInscricoesBadge),
+    },
+    {
+      key: "ISENCOES",
+      label: "Triagem de Isenções",
+      badge:
+        pendentesIsencaoBadge > 0
+          ? `${pendentesIsencaoBadge} pendente(s)`
+          : String(isencoesPagina.contadores.todas),
+      urgent: pendentesIsencaoBadge > 0,
+    },
+    {
+      key: "COMPROVANTES",
+      label: "Comprovantes de Pagamento",
+      badge:
+        comprovantesPendentes.length > 0
+          ? `${comprovantesPendentes.length} pendente(s)`
+          : "0",
+      urgent: comprovantesPendentes.length > 0,
+    },
+    {
+      key: "ARRECADACAO",
+      label: "Arrecadação & Lotes CCI",
+      badge: String(arrecadacao.length),
+    },
+  ];
+
   return (
     <div>
       {/* Modal Acessível de Confirmação Explícita para Arquivar/Recusar Comprovante (Regra 05) */}
@@ -262,11 +257,12 @@ export default function GestaoInscricoesClient({
             </p>
             <div className="confirm-modal-target">
               <div>
-                <strong>Protocolo:</strong> <code>{recusaAlvo.protocolo}</code> ({recusaAlvo.certame_codigo} /{" "}
-                {recusaAlvo.cargo_codigo})
+                <strong>Protocolo:</strong> <code>{recusaAlvo.protocolo}</code> (
+                {recusaAlvo.certame_codigo} / {recusaAlvo.cargo_codigo})
               </div>
               <div>
-                <strong>Candidato:</strong> {recusaAlvo.candidato_nome} (<code>{recusaAlvo.cpf_mascarado}</code>)
+                <strong>Candidato:</strong> {recusaAlvo.candidato_nome} (
+                <code>{recusaAlvo.cpf_mascarado}</code>)
               </div>
               <div>
                 <strong>Valor Nominal:</strong> R$ {recusaAlvo.valor_nominal} •{" "}
@@ -330,237 +326,276 @@ export default function GestaoInscricoesClient({
         }}
       />
 
-      {/* Fila Prioritária: Conferência de Comprovantes de Pagamento Enviados pelos Candidatos */}
-      <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.65rem",
-            marginBottom: "0.35rem",
+      {/* Seletor de Painéis Operacionais para Alta Demanda */}
+      <div
+        role="tablist"
+        aria-label="Módulos operacionais de inscrições, isenções e conciliação"
+        className="card"
+        style={{
+          padding: "0.75rem 1rem",
+          marginBottom: "1rem",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "0.55rem",
+          alignItems: "center",
+        }}
+      >
+        {navTabs.map((tab) => {
+          const isSelected = activePanel === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActivePanel(tab.key)}
+              className={isSelected ? "btn-solid-brand" : "btn-outline-brand"}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.45rem",
+                fontSize: "0.88rem",
+              }}
+            >
+              <span>{tab.label}</span>
+              <span
+                style={{
+                  fontSize: "0.74rem",
+                  fontWeight: 800,
+                  padding: "0.1rem 0.5rem",
+                  borderRadius: "999px",
+                  backgroundColor: isSelected
+                    ? "rgba(255,255,255,0.22)"
+                    : tab.urgent
+                      ? "#fef3c7"
+                      : "var(--bg-alt)",
+                  color: isSelected
+                    ? "#ffffff"
+                    : tab.urgent
+                      ? "#92400e"
+                      : "var(--navy-900)",
+                }}
+              >
+                {tab.badge}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Painel 1: Inscrições Registradas Paginadas com Nº de Ordem, Data/Hora e Exclusão */}
+      {activePanel === "INSCRICOES" ? (
+        <InscricoesPaginatedSection
+          initialData={inscricoesPagina}
+          canJudge={canJudge}
+          isBusy={isBusy}
+          isActionBusy={isActionBusy}
+          runAction={runAction}
+          onSummaryChange={(tot) => setTotalInscricoesBadge(tot)}
+          onSuccess={(m) => {
+            setErro("");
+            setMsg(m);
           }}
-        >
-          <h2 style={{ margin: 0 }}>
-            Conferência de Comprovantes de Pagamento Enviados ({comprovantesPendentes.length})
-          </h2>
-          <button
-            type="button"
-            className="btn-help-inline"
-            onClick={abrirAjudaConciliacao}
+          onError={(e) => {
+            setMsg("");
+            setErro(e);
+          }}
+        />
+      ) : null}
+
+      {/* Painel 2: Estação de Alta Demanda para Triagem de Solicitações de Isenção */}
+      {activePanel === "ISENCOES" ? (
+        <IsencoesTriageSection
+          initialData={isencoesPagina}
+          certamesDisponiveis={inscricoesPagina.certames_disponiveis}
+          canJudge={canJudge}
+          isBusy={isBusy}
+          isActionBusy={isActionBusy}
+          runAction={runAction}
+          onPendingCountChange={(p) => setPendentesIsencaoBadge(p)}
+          onSuccess={(m) => {
+            setErro("");
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg("");
+            setErro(e);
+          }}
+        />
+      ) : null}
+
+      {/* Painel 3: Conferência de Comprovantes de Pagamento Enviados pelos Candidatos */}
+      {activePanel === "COMPROVANTES" ? (
+        <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.65rem",
+              marginBottom: "0.35rem",
+            }}
           >
-            <span className="btn-help-badge" aria-hidden="true">
-              ?
-            </span>
-            <span>Ajuda da conferência</span>
-          </button>
-        </div>
-        <p className="form-hint" style={{ marginTop: 0, marginBottom: "0.85rem" }}>
-          Abra o comprovante enviado pelo candidato para conferir autenticidade, valor e Nosso
-          Número antes de homologar a baixa financeira.
-        </p>
-
-        {comprovantesPendentes.length === 0 ? (
-          <p className="form-hint" style={{ margin: 0 }}>
-            Nenhum comprovante de pagamento aguardando conferência manual neste momento.
+            <h2 style={{ margin: 0 }}>
+              Conferência de Comprovantes de Pagamento Enviados ({comprovantesPendentes.length})
+            </h2>
+            <button
+              type="button"
+              className="btn-help-inline"
+              onClick={abrirAjudaConciliacao}
+            >
+              <span className="btn-help-badge" aria-hidden="true">
+                ?
+              </span>
+              <span>Ajuda?</span>
+            </button>
+          </div>
+          <p className="form-hint" style={{ marginTop: 0, marginBottom: "0.85rem" }}>
+            Abra o comprovante enviado pelo candidato para conferir autenticidade, valor e Nosso
+            Número antes de homologar a baixa financeira.
           </p>
-        ) : (
-          <ResponsiveTable ariaLabel="Fila de conferência de comprovantes de pagamento">
-            <table className="data-table data-table-stacked">
-              <caption>Comprovantes enviados pelos candidatos no cofre privado s2-docs-private</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Protocolo / Cargo</th>
-                  <th scope="col">Candidato</th>
-                  <th scope="col">Cobrança &amp; Valor</th>
-                  <th scope="col">Arquivo Enviado</th>
-                  <th scope="col">Conferência &amp; Baixa</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comprovantesPendentes.map((comp) => {
-                  const formato =
-                    comp.content_type === "application/pdf"
-                      ? "PDF"
-                      : comp.content_type === "image/png"
-                        ? "PNG"
-                        : "JPEG";
-                  return (
-                    <tr key={comp.documento_id}>
-                      <td data-label="Protocolo / Cargo">
-                        <code>{comp.protocolo}</code>
-                        <div className="form-hint">
-                          {comp.certame_codigo} / <strong>{comp.cargo_codigo}</strong>
-                        </div>
-                      </td>
-                      <td data-label="Candidato">
-                        <strong>{comp.candidato_nome}</strong>
-                        <div className="form-hint">
-                          CPF: <code>{comp.cpf_mascarado}</code>
-                        </div>
-                      </td>
-                      <td data-label="Cobrança & Valor">
-                        <strong>R$ {comp.valor_nominal}</strong> ({comp.metodo_pagamento})
-                        <div className="form-hint">
-                          Nosso Nº: <code>{comp.nosso_numero}</code>
-                        </div>
-                      </td>
-                      <td data-label="Arquivo Enviado">
-                        <a
-                          href={`/api/gestao/inscricoes/documentos/${encodeURIComponent(
-                            comp.documento_id
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-outline-brand"
-                        >
-                          Ver Comprovante ({formato}) ↗
-                        </a>
-                        <div className="form-hint" style={{ marginTop: "0.25rem" }}>
-                          {Math.max(1, Math.round(comp.tamanho_bytes / 1024))} KB •{" "}
-                          <code>{comp.arquivo_sha256.slice(0, 12)}...</code>
-                        </div>
-                      </td>
-                      <td data-label="Conferência & Baixa">
-                        {canReconcileFinance ? (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                            <AsyncActionButton
-                              type="button"
-                              anyBusy={isBusy}
-                              loading={isActionBusy(`aprovar-pag-${comp.inscricao_id}`)}
-                              loadingLabel="Confirmando baixa..."
-                              onClick={() => aprovarPagamentoComprovante(comp)}
-                              className="btn-solid-brand"
-                            >
-                              Confirmar Pagamento
-                            </AsyncActionButton>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setRecusaAlvo(comp)}
-                              className="btn-danger-outline"
-                            >
-                              Recusar
-                            </button>
+
+          {comprovantesPendentes.length === 0 ? (
+            <p className="form-hint" style={{ margin: 0 }}>
+              Nenhum comprovante de pagamento aguardando conferência manual neste momento.
+            </p>
+          ) : (
+            <ResponsiveTable ariaLabel="Fila de conferência de comprovantes de pagamento">
+              <table className="data-table data-table-stacked">
+                <caption>
+                  Comprovantes enviados pelos candidatos no cofre privado s2-docs-private
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Protocolo / Cargo</th>
+                    <th scope="col">Candidato</th>
+                    <th scope="col">Cobrança &amp; Valor</th>
+                    <th scope="col">Arquivo Enviado</th>
+                    <th scope="col">Conferência &amp; Baixa</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comprovantesPendentes.map((comp) => {
+                    const formato =
+                      comp.content_type === "application/pdf"
+                        ? "PDF"
+                        : comp.content_type === "image/png"
+                          ? "PNG"
+                          : "JPEG";
+                    return (
+                      <tr key={comp.documento_id}>
+                        <td data-label="Protocolo / Cargo">
+                          <code>{comp.protocolo}</code>
+                          <div className="form-hint">
+                            {comp.certame_codigo} / <strong>{comp.cargo_codigo}</strong>
                           </div>
-                        ) : (
-                          <span>Somente leitura</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </ResponsiveTable>
-        )}
-      </div>
-
-      {/* Conciliação Financeira por Certame */}
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Conciliação Financeira Segregada por Certame (Decimal)</h2>
-        <ResponsiveTable ariaLabel="Conciliação financeira por certame">
-          <table className="data-table data-table-stacked">
-            <caption>Arrecadação idempotente consolidada e disparo de Cartão CCI</caption>
-            <thead>
-              <tr>
-                <th scope="col">Certame</th>
-                <th scope="col">Cobranças Geradas</th>
-                <th scope="col">Pagas</th>
-                <th scope="col">Total Arrecadado (R$)</th>
-                <th scope="col">Ação Assíncrona (Celery)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {arrecadacao.map((ar) => (
-                <tr key={ar.certame_codigo}>
-                  <td data-label="Certame">
-                    <strong>{ar.certame_codigo}</strong> — {ar.certame_titulo}
-                  </td>
-                  <td data-label="Cobranças Geradas">{ar.total_cobrancas}</td>
-                  <td data-label="Pagas">{ar.cobrancas_pagas}</td>
-                  <td data-label="Total Arrecadado (R$)">
-                    <strong>R$ {ar.total_arrecadado}</strong>
-                  </td>
-                  <td data-label="Ação Assíncrona (Celery)">
-                    {canJudge ? (
-                      <AsyncActionButton
-                        type="button"
-                        anyBusy={isBusy}
-                        loading={isActionBusy(`cci-${ar.certame_codigo}`)}
-                        loadingLabel="Enfileirando lote..."
-                        onClick={() => enfileirarCci(ar.certame_codigo)}
-                        className="btn-outline-brand"
-                      >
-                        Emitir Lote CCI (Celery)
-                      </AsyncActionButton>
-                    ) : (
-                      <span>Somente leitura</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ResponsiveTable>
-      </div>
-
-      {/* Fila de Julgamento de Isenções */}
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Triagem de Solicitações de Isenção de Taxa</h2>
-        {isencoes.length === 0 ? (
-          <p className="form-hint">Nenhuma solicitação de isenção registrada no momento.</p>
-        ) : (
-          <ResponsiveTable ariaLabel="Solicitações de isenção de taxa">
-            <table className="data-table data-table-stacked">
-              <caption>Pedidos de isenção com CPF mascarado (LGPD)</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Protocolo</th>
-                  <th scope="col">Candidato (CPF Mascarado)</th>
-                  <th scope="col">Hipótese Legal</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Decisão</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isencoes.map((iso) => (
-                  <tr key={iso.id}>
-                    <td data-label="Protocolo">
-                      <code>{iso.protocolo}</code>
-                    </td>
-                    <td data-label="Candidato (CPF Mascarado)">
-                      {iso.candidato_nome} (<code>{iso.cpf_mascarado}</code>)
-                    </td>
-                    <td data-label="Hipótese Legal">{iso.hipotese_legal}</td>
-                    <td data-label="Status">{iso.status}</td>
-                    <td data-label="Decisão">
-                      {canJudge && iso.status === "PENDENTE" ? (
-                        <div style={{ display: "flex", gap: "0.4rem" }}>
-                          <AsyncActionButton
-                            type="button"
-                            anyBusy={isBusy}
-                            loading={isActionBusy(`isencao-${iso.id}-sim`)}
-                            loadingLabel="Deferindo..."
-                            onClick={() => decidirIsencao(iso.id, true)}
-                            className="btn-solid-brand"
-                          >
-                            Deferir
-                          </AsyncActionButton>
-                          <AsyncActionButton
-                            type="button"
-                            anyBusy={isBusy}
-                            loading={isActionBusy(`isencao-${iso.id}-nao`)}
-                            loadingLabel="Indeferindo..."
-                            onClick={() => decidirIsencao(iso.id, false)}
+                        </td>
+                        <td data-label="Candidato">
+                          <strong>{comp.candidato_nome}</strong>
+                          <div className="form-hint">
+                            CPF: <code>{comp.cpf_mascarado}</code>
+                          </div>
+                        </td>
+                        <td data-label="Cobrança & Valor">
+                          <strong>R$ {comp.valor_nominal}</strong> ({comp.metodo_pagamento})
+                          <div className="form-hint">
+                            Nosso Nº: <code>{comp.nosso_numero}</code>
+                          </div>
+                        </td>
+                        <td data-label="Arquivo Enviado">
+                          <a
+                            href={`/api/gestao/inscricoes/documentos/${encodeURIComponent(
+                              comp.documento_id
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="btn-outline-brand"
                           >
-                            Indeferir
-                          </AsyncActionButton>
-                        </div>
+                            Ver Comprovante ({formato}) ↗
+                          </a>
+                          <div className="form-hint" style={{ marginTop: "0.25rem" }}>
+                            {Math.max(1, Math.round(comp.tamanho_bytes / 1024))} KB •{" "}
+                            <code>{comp.arquivo_sha256.slice(0, 12)}...</code>
+                          </div>
+                        </td>
+                        <td data-label="Conferência & Baixa">
+                          {canReconcileFinance ? (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+                              <AsyncActionButton
+                                type="button"
+                                anyBusy={isBusy}
+                                loading={isActionBusy(`aprovar-pag-${comp.inscricao_id}`)}
+                                loadingLabel="Confirmando baixa..."
+                                onClick={() => aprovarPagamentoComprovante(comp)}
+                                className="btn-solid-brand"
+                              >
+                                Confirmar Pagamento
+                              </AsyncActionButton>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setRecusaAlvo(comp)}
+                                className="btn-danger-outline"
+                              >
+                                Recusar
+                              </button>
+                            </div>
+                          ) : (
+                            <span>Somente leitura</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </ResponsiveTable>
+          )}
+        </div>
+      ) : null}
+
+      {/* Painel 4: Conciliação Financeira por Certame & Disparo de CCI */}
+      {activePanel === "ARRECADACAO" ? (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Conciliação Financeira Segregada por Certame (Decimal)</h2>
+          <ResponsiveTable ariaLabel="Conciliação financeira por certame">
+            <table className="data-table data-table-stacked">
+              <caption>Arrecadação idempotente consolidada e disparo de Cartão CCI</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Certame</th>
+                  <th scope="col">Cobranças Geradas</th>
+                  <th scope="col">Pagas</th>
+                  <th scope="col">Total Arrecadado (R$)</th>
+                  <th scope="col">Ação Assíncrona (Celery)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {arrecadacao.map((ar) => (
+                  <tr key={ar.certame_codigo}>
+                    <td data-label="Certame">
+                      <strong>{ar.certame_codigo}</strong> — {ar.certame_titulo}
+                    </td>
+                    <td data-label="Cobranças Geradas">{ar.total_cobrancas}</td>
+                    <td data-label="Pagas">{ar.cobrancas_pagas}</td>
+                    <td data-label="Total Arrecadado (R$)">
+                      <strong>R$ {ar.total_arrecadado}</strong>
+                    </td>
+                    <td data-label="Ação Assíncrona (Celery)">
+                      {canJudge ? (
+                        <AsyncActionButton
+                          type="button"
+                          anyBusy={isBusy}
+                          loading={isActionBusy(`cci-${ar.certame_codigo}`)}
+                          loadingLabel="Enfileirando lote..."
+                          onClick={() => enfileirarCci(ar.certame_codigo)}
+                          className="btn-outline-brand"
+                        >
+                          Emitir Lote CCI (Celery)
+                        </AsyncActionButton>
                       ) : (
-                        <span>Concluído / Leitura</span>
+                        <span>Somente leitura</span>
                       )}
                     </td>
                   </tr>
@@ -568,56 +603,8 @@ export default function GestaoInscricoesClient({
               </tbody>
             </table>
           </ResponsiveTable>
-        )}
-      </div>
-
-      {/* Listagem Geral de Inscrições */}
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Inscrições Registradas ({inscricoes.length})</h2>
-        {inscricoes.length === 0 ? (
-          <p className="form-hint">Nenhuma inscrição registrada até o momento.</p>
-        ) : (
-          <ResponsiveTable ariaLabel="Lista de inscrições registradas">
-            <table className="data-table data-table-stacked">
-              <caption>Inscrições com proteção de PII</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Protocolo</th>
-                  <th scope="col">Certame / Cargo</th>
-                  <th scope="col">Candidato</th>
-                  <th scope="col">Modalidade</th>
-                  <th scope="col">Situação</th>
-                  <th scope="col">CCI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inscricoes.map((i) => (
-                  <tr key={i.id}>
-                    <td data-label="Protocolo">
-                      <code>{i.protocolo}</code>
-                    </td>
-                    <td data-label="Certame / Cargo">
-                      {i.certame_codigo} / {i.cargo_codigo}
-                    </td>
-                    <td data-label="Candidato">
-                      {i.candidato_nome} (<code>{i.cpf_mascarado}</code>)
-                    </td>
-                    <td data-label="Modalidade">{i.modalidade}</td>
-                    <td data-label="Situação">
-                      <span className={i.status === "CONFIRMADA" ? "badge-status" : "badge-warn"}>
-                        {i.comprovante_pendente
-                          ? "COMPROVANTE EM ANÁLISE"
-                          : i.status}
-                      </span>
-                    </td>
-                    <td data-label="CCI">{i.cci_emitido ? "Emitido" : "Pendente"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ResponsiveTable>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

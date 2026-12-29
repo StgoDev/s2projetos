@@ -335,9 +335,99 @@ class Inscricao(SoftArchiveAuditModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["certame", "cargo", "candidato"],
+                condition=models.Q(archived_at__isnull=True),
                 name="uniq_candidato_cargo_no_certame",
             ),
         ]
+
+    @transaction.atomic
+    def excluir_administrativamente(
+        self,
+        *,
+        motivo: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> None:
+        """Arquiva administrativamente a inscrição sem afetar o cadastro do candidato (LGPD/TCE)."""
+        motivo_limpo = (motivo or "").strip()
+        if len(motivo_limpo) < 10:
+            raise ValidationError(
+                "Informe o motivo administrativo da exclusão com pelo menos 10 caracteres."
+            )
+
+        locked = (
+            Inscricao.objects.select_for_update()
+            .select_related("certame", "cargo", "candidato")
+            .get(pk=self.pk)
+        )
+        if locked.archived_at is not None:
+            raise ValidationError("Esta inscrição já foi excluída/arquivada anteriormente.")
+
+        if locked.cobrancas.filter(status="PAGA", archived_at__isnull=True).exists():
+            raise ValidationError(
+                "Não é permitido excluir inscrição com pagamento já liquidado/conciliado. "
+                "Realize o procedimento formal de estorno financeiro antes."
+            )
+
+        if locked.linhas_classificacao.filter(archived_at__isnull=True).exists():
+            raise ValidationError(
+                "Não é permitido excluir inscrição que já integra Snapshot Oficial "
+                "de Classificação."
+            )
+
+        if locked.convocacoes.filter(archived_at__isnull=True).exists():
+            raise ValidationError(
+                "Não é permitido excluir inscrição vinculada a lote de convocação RH."
+            )
+
+        now = timezone.now()
+        old_status = locked.status
+
+        for cob in locked.cobrancas.select_for_update().filter(archived_at__isnull=True):
+            if cob.status == "PENDENTE":
+                cob.status = "CANCELADA"
+            cob.archived_at = now
+            cob.save(update_fields=["status", "archived_at", "updated_at"])
+
+        for iso in SolicitacaoIsencao.objects.select_for_update().filter(
+            inscricao_id=locked.pk,
+            archived_at__isnull=True,
+        ):
+            iso.archived_at = now
+            iso.save(update_fields=["archived_at", "updated_at"])
+
+        for atend in locked.atendimentos_especializados.select_for_update().filter(
+            archived_at__isnull=True
+        ):
+            atend.archived_at = now
+            atend.save(update_fields=["archived_at", "updated_at"])
+
+        for doc in locked.documentos.select_for_update().filter(archived_at__isnull=True):
+            doc.archived_at = now
+            doc.save(update_fields=["archived_at", "updated_at"])
+
+        locked.status = InscricaoStatus.CANCELADA
+        locked.archived_at = now
+        locked.save(update_fields=["status", "archived_at", "updated_at"])
+
+        AuditLogEntry.objects.create(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action="INSCRICAO_ARCHIVED_ADMIN",
+            entity_type="Inscricao",
+            entity_id=str(locked.pk),
+            diff_payload={
+                "protocolo": locked.protocolo,
+                "certame_codigo": locked.certame.codigo,
+                "cargo_codigo": locked.cargo.codigo,
+                "previous_status": old_status,
+                "new_status": InscricaoStatus.CANCELADA,
+                "motivo": motivo_limpo,
+            },
+        )
+
+        self.status = locked.status
+        self.archived_at = locked.archived_at
 
     @classmethod
     @transaction.atomic
@@ -580,6 +670,34 @@ class DocumentoCandidato(SoftArchiveAuditModel):
         )
         return doc
 
+    def _assert_sensitive_doc_access(
+        self,
+        *,
+        actor_role: str,
+        is_owner: bool,
+    ) -> None:
+        if actor_role == SystemRole.CANDIDATO and not is_owner:
+            raise PermissionDenied("Acesso bloqueado (anti-IDOR): documento pertence a outro CPF.")
+        if not self.eh_dado_sensivel or is_owner:
+            return
+
+        if self.categoria == CategoriaDocumento.ISENCAO_CADUNICO:
+            allowed = {
+                SystemRole.GESTOR_EDITAL,
+                SystemRole.HOMOLOGADOR,
+                SystemRole.AUDITOR_CONTROLE_INTERNO,
+            }
+        else:
+            allowed = {
+                SystemRole.PERICIA_PCD,
+                SystemRole.COMISSAO_COTAS,
+                SystemRole.AUDITOR_CONTROLE_INTERNO,
+            }
+        if actor_role not in allowed:
+            raise PermissionDenied(
+                "Acesso a laudo/dado sensível restrito ao perfil autorizado ou titular (LGPD)."
+            )
+
     @transaction.atomic
     def gerar_url_acesso_auditado(
         self,
@@ -593,20 +711,7 @@ class DocumentoCandidato(SoftArchiveAuditModel):
             actor_candidato_id is not None
             and actor_candidato_id == self.inscricao.candidato_id
         )
-
-        if actor_role == SystemRole.CANDIDATO and not is_owner:
-            raise PermissionDenied("Acesso bloqueado (anti-IDOR): documento pertence a outro CPF.")
-
-        if self.eh_dado_sensivel and not is_owner:
-            allowed_sensitive_roles = {
-                SystemRole.PERICIA_PCD,
-                SystemRole.COMISSAO_COTAS,
-                SystemRole.AUDITOR_CONTROLE_INTERNO,
-            }
-            if actor_role not in allowed_sensitive_roles:
-                raise PermissionDenied(
-                    "Acesso a laudo/dado sensível restrito à perícia, comissão ou titular (LGPD)."
-                )
+        self._assert_sensitive_doc_access(actor_role=actor_role, is_owner=is_owner)
 
         AuditLogEntry.objects.create(
             actor_id=actor_id,
@@ -636,20 +741,7 @@ class DocumentoCandidato(SoftArchiveAuditModel):
             actor_candidato_id is not None
             and actor_candidato_id == self.inscricao.candidato_id
         )
-
-        if actor_role == SystemRole.CANDIDATO and not is_owner:
-            raise PermissionDenied("Acesso bloqueado (anti-IDOR): documento pertence a outro CPF.")
-
-        if self.eh_dado_sensivel and not is_owner:
-            allowed_sensitive_roles = {
-                SystemRole.PERICIA_PCD,
-                SystemRole.COMISSAO_COTAS,
-                SystemRole.AUDITOR_CONTROLE_INTERNO,
-            }
-            if actor_role not in allowed_sensitive_roles:
-                raise PermissionDenied(
-                    "Acesso a laudo/dado sensível restrito à perícia, comissão ou titular (LGPD)."
-                )
+        self._assert_sensitive_doc_access(actor_role=actor_role, is_owner=is_owner)
 
         with default_storage.open(self.storage_key, "rb") as fp:
             raw_bytes = fp.read()

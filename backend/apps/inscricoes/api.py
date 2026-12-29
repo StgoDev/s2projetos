@@ -822,6 +822,7 @@ def consultar_protocolo_publico(request: HttpRequest, protocolo: str):
     insc = get_object_or_404(
         Inscricao.objects.select_related("certame", "cargo", "candidato"),
         protocolo=protocolo,
+        archived_at__isnull=True,
     )
     return InscricaoStatusOut(
         protocolo=insc.protocolo,
