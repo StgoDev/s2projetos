@@ -499,6 +499,76 @@ main:focus-visible {
   display: block;
 }
 
+/* Sub-Abas Analíticas de Estatísticas, LGPD & Performance (/gestao/marketing) */
+.analytics-subtabs-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@media (max-width: 1180px) {
+  .analytics-subtabs-grid {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+}
+
+.analytics-subtab-btn {
+  appearance: none;
+  text-align: left;
+  background-color: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.72rem 0.85rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.32rem;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.analytics-subtab-btn:hover {
+  border-color: var(--primary);
+  background-color: var(--surface);
+}
+
+.analytics-subtab-btn-active {
+  background-color: var(--navy-950);
+  color: #ffffff;
+  border-color: var(--navy-950);
+  box-shadow: var(--shadow-sm);
+}
+
+.analytics-subtab-btn-active:hover {
+  background-color: var(--navy-900);
+  border-color: var(--navy-900);
+}
+
+.analytics-subtab-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  line-height: 1.28;
+  color: var(--navy-900);
+}
+
+.analytics-subtab-btn-active .analytics-subtab-title {
+  color: #ffffff;
+}
+
+.analytics-subtab-kpi {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.analytics-subtab-btn-active .analytics-subtab-kpi {
+  color: #ccfbf1;
+}
+
 .pillar-item strong {
   display: block;
   color: #5eead4;

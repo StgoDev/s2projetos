@@ -233,9 +233,16 @@ test("Central de Preferências de Privacidade e Cookies (LGPD), Web Vitals e Pai
   assert.match(orchSrc, /<LgpdConsentCenter/);
   assert.match(orchSrc, /<PublicMarketingScriptsGate/);
 
-  // 3. Coletor Web Vitals (TTFB/LCP) restrito às rotas públicas e integrado ao painel de gestão
+  // 3. Coletor Web Vitals (TTFB/LCP) restrito às rotas públicas e integrado ao painel de gestão com 5 sub-abas analíticas
   assert.match(collectorSrc, /largest-contentful-paint/);
   assert.match(collectorSrc, /ttfb_ms/);
+  assert.match(perfPanelSrc, /analytics-subtabs-grid/);
+  assert.match(perfPanelSrc, /1\. Diagnóstico & Adesão LGPD/);
+  assert.match(perfPanelSrc, /2\. Velocidade & Web Vitals/);
+  assert.match(perfPanelSrc, /3\. Perfil & Horários de Pico/);
+  assert.match(perfPanelSrc, /4\. Funil & Campanhas UTM/);
+  assert.match(perfPanelSrc, /5\. Configurar LGPD & Tags/);
+  assert.match(perfPanelSrc, /role="tabpanel"/);
   assert.match(perfPanelSrc, /Performance Real do Sistema no Navegador dos Usuários/);
   assert.match(perfPanelSrc, /Diagnóstico Automático &amp; Ações para Aumentar a Performance/);
   assert.match(perfPanelSrc, /Escolhas dos Usuários nas Preferências de Privacidade e Cookies/);
