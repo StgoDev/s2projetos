@@ -94,11 +94,90 @@ export interface MarketingTrafficSummary {
   cliques_hero: number;
   leituras_noticias: number;
   leituras_editais: number;
+  downloads_pdf_edital?: number;
+  leituras_engajadas_30s?: number;
   inicios_inscricao: number;
   solicitacoes_b2g: number;
   canais_origem: Array<{ utm_source: string; utm_medium: string; eventos: number }>;
   campanhas_utm: Array<{ utm_campaign: string; utm_source: string; eventos: number }>;
   dispositivos: { mobile: number; desktop: number };
+}
+
+export interface MarketingConsentSummary {
+  aceite_completo: number;
+  personalizado_estatisticas: number;
+  apenas_essenciais: number;
+  revogacoes_ou_alteracoes: number;
+  total_decisoes: number;
+  taxa_adesao_estatisticas_pct: number;
+}
+
+export interface MarketingUserProfileStats {
+  dispositivos: {
+    mobile: number;
+    tablet: number;
+    desktop: number;
+    total: number;
+    mobile_pct: number;
+  };
+  conexoes: {
+    rapida_wifi_4g: number;
+    movel_lenta_3g_2g: number;
+    nao_informada: number;
+    movel_lenta_pct: number;
+  };
+  horarios_pico_brt: Array<{
+    codigo: string;
+    label: string;
+    acessos: number;
+    percentual: number;
+  }>;
+  turno_lider: string;
+  paginas_mais_acessadas: Array<{
+    rota_grupo: string;
+    rota_label: string;
+    acessos: number;
+    percentual: number;
+  }>;
+}
+
+export interface MarketingRoutePerformanceItem {
+  rota_grupo: string;
+  rota_label: string;
+  dispositivo: string;
+  amostras: number;
+  avg_ttfb_ms: number;
+  avg_lcp_ms: number;
+  avg_dom_interactive_ms: number;
+  rapidos_pct: number;
+  lentos_count: number;
+  status_saude: "EXCELENTE" | "ATENCAO" | "OTIMIZAR" | string;
+}
+
+export interface MarketingSystemPerformanceSummary {
+  total_amostras: number;
+  avg_ttfb_ms: number;
+  avg_lcp_ms: number;
+  avg_dom_interactive_ms: number;
+  indice_rapidez_pct: number;
+  status_geral: "EXCELENTE" | "ATENCAO" | "OTIMIZAR" | string;
+  por_rota: MarketingRoutePerformanceItem[];
+}
+
+export interface MarketingOptimizationRecommendation {
+  prioridade: "ALTA" | "ESTRATEGICA" | "OPERACIONAL" | "OK" | "INFORMATIVA" | string;
+  area: string;
+  titulo: string;
+  acao_recomendada: string;
+}
+
+export interface MarketingEstatisticasPerformancePanelData {
+  janela_dias: number;
+  consentimento_lgpd: MarketingConsentSummary;
+  perfil_usuarios: MarketingUserProfileStats;
+  performance_sistema: MarketingSystemPerformanceSummary;
+  funil_jornada: MarketingTrafficSummary;
+  recomendacoes_otimizacao: MarketingOptimizationRecommendation[];
 }
 
 export interface SolicitacaoPropostaB2gItem {
@@ -127,6 +206,7 @@ export interface MarketingGestaoPanorama {
   ferramentas_trafego: MarketingFerramentasTrafego;
   publicacoes: PublicacaoMarketingItem[];
   trafego_30d: MarketingTrafficSummary;
+  estatisticas_performance?: MarketingEstatisticasPerformancePanelData;
   solicitacoes_b2g: {
     contadores: { novas: number; em_atendimento: number; total: number };
     items: SolicitacaoPropostaB2gItem[];

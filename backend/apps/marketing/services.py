@@ -18,11 +18,16 @@ from apps.editais.models import Certame, CertameStatus
 from apps.marketing.models import (
     CategoriaPublicacaoMarketing,
     ConfiguracaoInstitucionalMarketing,
+    FaixaHorariaBrt,
+    MetricaConsentimentoDiaria,
+    MetricaPerfilAcessoDiaria,
+    MetricaPerformanceRotaDiaria,
     MetricaTrafegoDiaria,
     PosicaoVitrineMarketing,
     PublicacaoMarketing,
     SolicitacaoPropostaOrgao,
     StatusSolicitacaoOrgao,
+    TipoDecisaoConsentimentoLgpd,
     TipoEventoTrafego,
     default_compromissos_hero,
 )
@@ -598,6 +603,12 @@ class MarketingAdminService:
             "cliques_hero": por_evento_map.get(TipoEventoTrafego.CLIQUE_DESTAQUE_HERO, 0),
             "leituras_noticias": por_evento_map.get(TipoEventoTrafego.LEITURA_NOTICIA, 0),
             "leituras_editais": por_evento_map.get(TipoEventoTrafego.LEITURA_EDITAL, 0),
+            "downloads_pdf_edital": por_evento_map.get(
+                TipoEventoTrafego.DOWNLOAD_PDF_EDITAL, 0
+            ),
+            "leituras_engajadas_30s": por_evento_map.get(
+                TipoEventoTrafego.LEITURA_ENGAJADA_30S, 0
+            ),
             "inicios_inscricao": por_evento_map.get(TipoEventoTrafego.INICIO_INSCRICAO, 0),
             "solicitacoes_b2g": por_evento_map.get(TipoEventoTrafego.SOLICITACAO_ORGAO_B2G, 0),
             "canais_origem": canais,
@@ -704,3 +715,386 @@ class MarketingAdminService:
             },
         )
         return locked
+
+
+ROTA_GRUPO_LABELS: dict[str, str] = {
+    "home": "Página Inicial (/)",
+    "editais_lista": "Lista de Editais (/editais)",
+    "edital_detalhe": "Detalhe do Edital (/editais/[slug])",
+    "noticias_lista": "Portal de Notícias (/noticias)",
+    "noticia_detalhe": "Leitura de Notícia (/noticias/[slug])",
+}
+
+
+class PerformanceInsightEngine:
+    """Consolida estatísticas LGPD, perfil de usuários e diagnósticos de performance Web Vitals."""
+
+    @classmethod
+    def consolidar_painel(cls, *, dias: int = 30) -> dict:
+        janela = max(1, min(180, int(dias or 30)))
+        hoje_brt = timezone.localdate()
+        inicio = hoje_brt - timedelta(days=max(0, janela - 1))
+
+        consent_info = cls._consolidar_consentimento(inicio)
+        funil = MarketingAdminService.consolidar_trafego_ultimos_dias(janela)
+        perfil = cls._consolidar_perfil_usuarios(inicio, funil)
+        perf = cls._consolidar_performance_rotas(inicio)
+        recomendacoes = cls._gerar_recomendacoes(
+            consent=consent_info,
+            perfil=perfil,
+            perf=perf,
+            funil=funil,
+        )
+
+        return {
+            "janela_dias": janela,
+            "consentimento_lgpd": consent_info,
+            "perfil_usuarios": perfil,
+            "performance_sistema": perf,
+            "funil_jornada": funil,
+            "recomendacoes_otimizacao": recomendacoes,
+        }
+
+    @staticmethod
+    def _consolidar_consentimento(inicio) -> dict:
+        qs = MetricaConsentimentoDiaria.objects.filter(data_brt__gte=inicio)
+        mapa = {code: 0 for code, _ in TipoDecisaoConsentimentoLgpd.choices}
+        for row in qs.values("decisao").annotate(total=Sum("contagem")):
+            mapa[row["decisao"]] = int(row["total"] or 0)
+
+        aceite_total = mapa[TipoDecisaoConsentimentoLgpd.ACEITE_COMPLETO]
+        pers_stats = mapa[TipoDecisaoConsentimentoLgpd.PERSONALIZADO_ESTATISTICAS]
+        essenciais = mapa[TipoDecisaoConsentimentoLgpd.APENAS_ESSENCIAIS]
+        revogacoes = mapa[TipoDecisaoConsentimentoLgpd.REVOGACAO_PREFERENCIAS]
+        base_decisoes = aceite_total + pers_stats + essenciais
+        com_estatisticas = aceite_total + pers_stats
+        taxa_stats = (
+            round((com_estatisticas / base_decisoes) * 100, 1) if base_decisoes > 0 else 0.0
+        )
+
+        return {
+            "aceite_completo": aceite_total,
+            "personalizado_estatisticas": pers_stats,
+            "apenas_essenciais": essenciais,
+            "revogacoes_ou_alteracoes": revogacoes,
+            "total_decisoes": base_decisoes,
+            "taxa_adesao_estatisticas_pct": taxa_stats,
+        }
+
+    @staticmethod
+    def _consolidar_perfil_usuarios(inicio, funil: dict) -> dict:
+        qs = MetricaPerfilAcessoDiaria.objects.filter(data_brt__gte=inicio)
+
+        disp_counts = {"mobile": 0, "tablet": 0, "desktop": 0}
+        for r in qs.values("dispositivo").annotate(total=Sum("contagem")):
+            d = r["dispositivo"] if r["dispositivo"] in disp_counts else "desktop"
+            disp_counts[d] += int(r["total"] or 0)
+
+        total_disp = sum(disp_counts.values())
+        if total_disp == 0:
+            # Usa a base First-Party de tráfego como referência inicial caso RUM ainda seja zero
+            disp_counts["mobile"] = int(funil["dispositivos"].get("mobile", 0))
+            disp_counts["desktop"] = int(funil["dispositivos"].get("desktop", 0))
+            total_disp = sum(disp_counts.values())
+
+        mobile_pct = (
+            round(((disp_counts["mobile"] + disp_counts["tablet"]) / total_disp) * 100, 1)
+            if total_disp > 0
+            else 0.0
+        )
+
+        conn_counts = {
+            "rapida_wifi_4g": 0,
+            "movel_lenta_3g_2g": 0,
+            "nao_informada": 0,
+        }
+        for r in qs.values("tipo_conexao").annotate(total=Sum("contagem")):
+            ck = r["tipo_conexao"] if r["tipo_conexao"] in conn_counts else "nao_informada"
+            conn_counts[ck] += int(r["total"] or 0)
+        conn_medidas = conn_counts["rapida_wifi_4g"] + conn_counts["movel_lenta_3g_2g"]
+        lenta_pct = (
+            round((conn_counts["movel_lenta_3g_2g"] / conn_medidas) * 100, 1)
+            if conn_medidas > 0
+            else 0.0
+        )
+
+        turnos_raw = {code: 0 for code, _ in FaixaHorariaBrt.choices}
+        for r in qs.values("faixa_horaria_brt").annotate(total=Sum("contagem")):
+            fk = r["faixa_horaria_brt"]
+            if fk in turnos_raw:
+                turnos_raw[fk] += int(r["total"] or 0)
+
+        total_turnos = sum(turnos_raw.values())
+        horarios_pico = []
+        turno_lider_label = "Sem dados no período"
+        maior_turno_qtd = 0
+        for code, label in FaixaHorariaBrt.choices:
+            qtd = turnos_raw[code]
+            pct = round((qtd / total_turnos) * 100, 1) if total_turnos > 0 else 0.0
+            horarios_pico.append(
+                {
+                    "codigo": code,
+                    "label": str(label),
+                    "acessos": qtd,
+                    "percentual": pct,
+                }
+            )
+            if qtd > maior_turno_qtd:
+                maior_turno_qtd = qtd
+                turno_lider_label = str(label)
+
+        rotas_list = []
+        total_rotas_sum = 0
+        rotas_rows = list(
+            qs.values("rota_grupo").annotate(total=Sum("contagem")).order_by("-total")
+        )
+        for r in rotas_rows:
+            total_rotas_sum += int(r["total"] or 0)
+        for r in rotas_rows:
+            rg = r["rota_grupo"]
+            qtd = int(r["total"] or 0)
+            rotas_list.append(
+                {
+                    "rota_grupo": rg,
+                    "rota_label": ROTA_GRUPO_LABELS.get(rg, rg),
+                    "acessos": qtd,
+                    "percentual": (
+                        round((qtd / total_rotas_sum) * 100, 1) if total_rotas_sum > 0 else 0.0
+                    ),
+                }
+            )
+
+        return {
+            "dispositivos": {
+                "mobile": disp_counts["mobile"],
+                "tablet": disp_counts["tablet"],
+                "desktop": disp_counts["desktop"],
+                "total": total_disp,
+                "mobile_pct": mobile_pct,
+            },
+            "conexoes": {
+                **conn_counts,
+                "movel_lenta_pct": lenta_pct,
+            },
+            "horarios_pico_brt": horarios_pico,
+            "turno_lider": turno_lider_label,
+            "paginas_mais_acessadas": rotas_list,
+        }
+
+    @staticmethod
+    def _classificar_saude_performance(avg_ttfb: int, avg_lcp: int) -> str:
+        if avg_lcp == 0 and avg_ttfb == 0:
+            return "EXCELENTE"
+        if avg_lcp > 4000 or avg_ttfb > 1400:
+            return "OTIMIZAR"
+        if avg_lcp > 2500 or avg_ttfb > 800:
+            return "ATENCAO"
+        return "EXCELENTE"
+
+    @classmethod
+    def _consolidar_performance_rotas(cls, inicio) -> dict:
+        qs = MetricaPerformanceRotaDiaria.objects.filter(data_brt__gte=inicio)
+        agg_global = qs.aggregate(
+            amostras=Sum("amostras"),
+            ttfb=Sum("soma_ttfb_ms"),
+            lcp=Sum("soma_lcp_ms"),
+            dom=Sum("soma_dom_interactive_ms"),
+            rapidos=Sum("rapidos_count"),
+            moderados=Sum("moderados_count"),
+            lentos=Sum("lentos_count"),
+        )
+        tot_amostras = int(agg_global["amostras"] or 0)
+        avg_ttfb_global = (
+            round(int(agg_global["ttfb"] or 0) / tot_amostras) if tot_amostras > 0 else 0
+        )
+        avg_lcp_global = (
+            round(int(agg_global["lcp"] or 0) / tot_amostras) if tot_amostras > 0 else 0
+        )
+        avg_dom_global = (
+            round(int(agg_global["dom"] or 0) / tot_amostras) if tot_amostras > 0 else 0
+        )
+        rapidos_global = int(agg_global["rapidos"] or 0)
+        indice_rapidez = (
+            round((rapidos_global / tot_amostras) * 100, 1) if tot_amostras > 0 else 100.0
+        )
+
+        por_rota = []
+        grouped = (
+            qs.values("rota_grupo", "dispositivo")
+            .annotate(
+                amostras=Sum("amostras"),
+                ttfb=Sum("soma_ttfb_ms"),
+                lcp=Sum("soma_lcp_ms"),
+                dom=Sum("soma_dom_interactive_ms"),
+                rapidos=Sum("rapidos_count"),
+                lentos=Sum("lentos_count"),
+            )
+            .order_by("rota_grupo", "dispositivo")
+        )
+        for row in grouped:
+            am = int(row["amostras"] or 0)
+            if am <= 0:
+                continue
+            r_ttfb = round(int(row["ttfb"] or 0) / am)
+            r_lcp = round(int(row["lcp"] or 0) / am)
+            r_dom = round(int(row["dom"] or 0) / am)
+            r_rap_pct = round((int(row["rapidos"] or 0) / am) * 100, 1)
+            rg = row["rota_grupo"]
+            por_rota.append(
+                {
+                    "rota_grupo": rg,
+                    "rota_label": ROTA_GRUPO_LABELS.get(rg, rg),
+                    "dispositivo": row["dispositivo"],
+                    "amostras": am,
+                    "avg_ttfb_ms": r_ttfb,
+                    "avg_lcp_ms": r_lcp,
+                    "avg_dom_interactive_ms": r_dom,
+                    "rapidos_pct": r_rap_pct,
+                    "lentos_count": int(row["lentos"] or 0),
+                    "status_saude": cls._classificar_saude_performance(r_ttfb, r_lcp),
+                }
+            )
+
+        return {
+            "total_amostras": tot_amostras,
+            "avg_ttfb_ms": avg_ttfb_global,
+            "avg_lcp_ms": avg_lcp_global,
+            "avg_dom_interactive_ms": avg_dom_global,
+            "indice_rapidez_pct": indice_rapidez,
+            "status_geral": cls._classificar_saude_performance(
+                avg_ttfb_global, avg_lcp_global
+            ),
+            "por_rota": por_rota,
+        }
+
+    @staticmethod
+    def _gerar_recomendacoes(
+        *,
+        consent: dict,
+        perfil: dict,
+        perf: dict,
+        funil: dict,
+    ) -> list[dict]:
+        recs: list[dict] = []
+
+        # 1. Diagnóstico de velocidade de servidor/renderização por rota
+        rotas_lentas = [
+            r for r in perf["por_rota"] if r["status_saude"] in {"OTIMIZAR", "ATENCAO"}
+        ]
+        if rotas_lentas:
+            pior = max(rotas_lentas, key=lambda x: x["avg_lcp_ms"])
+            recs.append(
+                {
+                    "prioridade": "ALTA",
+                    "area": "Velocidade de Página (Web Vitals)",
+                    "titulo": (
+                        f"Atenção ao tempo de carregamento em {pior['rota_label']} "
+                        f"({pior['dispositivo']}): LCP médio de {pior['avg_lcp_ms']} ms"
+                    ),
+                    "acao_recomendada": (
+                        "Utilize imagens sociais em formato WebP otimizado (até 200 KB) e "
+                        "mantenha resumos objetivos para acelerar a pintura inicial no celular."
+                    ),
+                }
+            )
+        elif perf["total_amostras"] > 0:
+            recs.append(
+                {
+                    "prioridade": "OK",
+                    "area": "Velocidade de Página (Web Vitals)",
+                    "titulo": (
+                        f"Performance saudável: {perf['indice_rapidez_pct']}% dos acessos "
+                        f"carregam abaixo de 2.5s (TTFB médio {perf['avg_ttfb_ms']} ms)"
+                    ),
+                    "acao_recomendada": (
+                        "A arquitetura SSR + cache de mídia está respondendo dentro da meta "
+                        "Google Core Web Vitals para picos de certame."
+                    ),
+                }
+            )
+
+        # 2. Diagnóstico de predominância Mobile & Qualidade de Rede 3G/4G
+        mob_pct = perfil["dispositivos"]["mobile_pct"]
+        if perfil["dispositivos"]["total"] > 0 and mob_pct >= 55.0:
+            recs.append(
+                {
+                    "prioridade": "ESTRATEGICA",
+                    "area": "Experiência Mobile & Redes Móveis",
+                    "titulo": (
+                        f"{mob_pct}% dos usuários acessam via dispositivos móveis "
+                        "(smartphones e tablets)"
+                    ),
+                    "acao_recomendada": (
+                        "Ao criar notícias no Marketing, utilize sempre o botão 'Pré-visualizar' "
+                        "no modo 'Celular (390px)' para garantir manchetes diretas e leitura "
+                        "imediata na primeira tela."
+                    ),
+                }
+            )
+
+        if perfil["conexoes"]["movel_lenta_pct"] >= 15.0:
+            recs.append(
+                {
+                    "prioridade": "ALTA",
+                    "area": "Conectividade Regional (3G / Rede Lenta)",
+                    "titulo": (
+                        f"{perfil['conexoes']['movel_lenta_pct']}% dos acessos medidos vêm "
+                        "de conexões móveis lentas (2G/3G)"
+                    ),
+                    "acao_recomendada": (
+                        "Priorize PDFs de editais linearizados/compactos e evite artes pesadas "
+                        "para impedir desistências durante o download no interior."
+                    ),
+                }
+            )
+
+        # 3. Janela ideal de publicação e manutenção por Turno BRT
+        if perfil["turno_lider"] != "Sem dados no período":
+            recs.append(
+                {
+                    "prioridade": "OPERACIONAL",
+                    "area": "Planejamento de Horário de Pico (BRT)",
+                    "titulo": f"Turno de maior audiência dos candidatos: {perfil['turno_lider']}",
+                    "acao_recomendada": (
+                        "Programe comunicados e campanhas UTM pouco antes desse turno para maior "
+                        "alcance e agende atualizações de servidor/deploy na madrugada (00h–06h)."
+                    ),
+                }
+            )
+
+        # 4. Conversão do Funil Público (Leitura de Edital -> Inscrição)
+        leituras_ed = int(funil.get("leituras_editais", 0))
+        inicios_insc = int(funil.get("inicios_inscricao", 0))
+        if leituras_ed >= 10 and inicios_insc == 0:
+            recs.append(
+                {
+                    "prioridade": "ESTRATEGICA",
+                    "area": "Conversão de Candidatos",
+                    "titulo": (
+                        f"{leituras_ed} consultas a páginas de editais sem avanço registrado "
+                        "para início de inscrição"
+                    ),
+                    "acao_recomendada": (
+                        "Destaque uma campanha com botão direto para o edital aberto e divulgue "
+                        "links rastreados (UTM) de WhatsApp e Instagram."
+                    ),
+                }
+            )
+
+        if not recs:
+            recs.append(
+                {
+                    "prioridade": "INFORMATIVA",
+                    "area": "Monitoramento LGPD Ativo",
+                    "titulo": (
+                        "Coleta anônima de consentimento, perfil de uso e performance pronta"
+                    ),
+                    "acao_recomendada": (
+                        "Conforme os visitantes aceitarem 'Estatísticas & Performance' no aviso "
+                        "LGPD, os indicadores de velocidade por rota e horários de pico serão "
+                        "alimentados automaticamente aqui."
+                    ),
+                }
+            )
+
+        return recs

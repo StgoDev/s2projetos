@@ -9,8 +9,20 @@ from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.responses import Status
 
-from apps.marketing.models import MetricaTrafegoDiaria, TipoEventoTrafego
-from apps.marketing.services import MarketingAdminService, MarketingVitrineService
+from apps.marketing.models import (
+    VALID_ROTA_GRUPOS,
+    MetricaConsentimentoDiaria,
+    MetricaPerfilAcessoDiaria,
+    MetricaPerformanceRotaDiaria,
+    MetricaTrafegoDiaria,
+    TipoDecisaoConsentimentoLgpd,
+    TipoEventoTrafego,
+)
+from apps.marketing.services import (
+    OFFICIAL_TZ,
+    MarketingAdminService,
+    MarketingVitrineService,
+)
 from apps.marketing.storage import SHA256_HEX_RE, MarketingSocialImageStorage
 
 router = Router(tags=["Vitrine Pública — Marketing, Notícias & Tráfego"], auth=None)
@@ -23,6 +35,19 @@ class EventoTrafegoPublicoIn(Schema):
     utm_campaign: str = ""
     dispositivo: str = "desktop"
     slug_referencia: str = ""
+
+
+class ConsentimentoLgpdPublicoIn(Schema):
+    decisao: str
+
+
+class TelemetriaPerformancePublicaIn(Schema):
+    rota_grupo: str
+    dispositivo: str = "desktop"
+    tipo_conexao: str = "nao_informada"
+    ttfb_ms: int = 0
+    lcp_ms: int = 0
+    dom_interactive_ms: int = 0
 
 
 class SolicitacaoPropostaPublicaIn(Schema):
@@ -106,6 +131,56 @@ def registrar_evento_trafego_anonimo(request: HttpRequest, payload: EventoTrafeg
         dispositivo=payload.dispositivo,
         slug_referencia=payload.slug_referencia,
     )
+    return {"ok": True}
+
+
+@router.post("/telemetria/consentimento")
+def registrar_preferencia_consentimento_lgpd(
+    request: HttpRequest,
+    payload: ConsentimentoLgpdPublicoIn,
+):
+    """Contabiliza de forma 100% anônima a decisão de privacidade escolhida pelo usuário."""
+    dec = (payload.decisao or "").strip().upper()
+    if dec not in TipoDecisaoConsentimentoLgpd.values:
+        raise HttpError(400, "Categoria de decisão LGPD inválida.")
+    MetricaConsentimentoDiaria.registrar_decisao(
+        data_brt=timezone.localdate(),
+        decisao=dec,
+    )
+    return {"ok": True}
+
+
+@router.post("/telemetria/performance")
+def registrar_telemetria_performance_anonima(
+    request: HttpRequest,
+    payload: TelemetriaPerformancePublicaIn,
+):
+    """Registra amostra anônima de Web Vitals (TTFB/LCP) e perfil técnico sob consentimento."""
+    rg = (payload.rota_grupo or "").strip().lower()
+    if rg not in VALID_ROTA_GRUPOS:
+        raise HttpError(400, "Grupo de rota inválido para telemetria pública.")
+
+    agora_brt = timezone.now().astimezone(OFFICIAL_TZ)
+    data_hoje = agora_brt.date()
+
+    MetricaPerfilAcessoDiaria.registrar_acesso(
+        data_brt=data_hoje,
+        rota_grupo=rg,
+        dispositivo=(payload.dispositivo or "desktop").strip().lower(),
+        tipo_conexao=(payload.tipo_conexao or "nao_informada").strip().lower(),
+        hora_brt=agora_brt.hour,
+    )
+
+    if payload.ttfb_ms > 0 or payload.lcp_ms > 0:
+        MetricaPerformanceRotaDiaria.registrar_amostra(
+            data_brt=data_hoje,
+            rota_grupo=rg,
+            dispositivo=(payload.dispositivo or "desktop").strip().lower(),
+            ttfb_ms=payload.ttfb_ms,
+            lcp_ms=payload.lcp_ms,
+            dom_interactive_ms=payload.dom_interactive_ms,
+        )
+
     return {"ok": True}
 
 

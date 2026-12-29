@@ -21,7 +21,11 @@ from apps.marketing.models import (
     SolicitacaoPropostaOrgao,
     StatusSolicitacaoOrgao,
 )
-from apps.marketing.services import MarketingAdminService, MarketingVitrineService
+from apps.marketing.services import (
+    MarketingAdminService,
+    MarketingVitrineService,
+    PerformanceInsightEngine,
+)
 from apps.marketing.storage import MarketingSocialImageStorage
 
 router = Router(tags=["Gestão Interna — Marketing, Notícias & Tráfego"], auth=staff_auth)
@@ -179,6 +183,7 @@ def obter_panorama_gestao_marketing(request: HttpRequest, q: str = ""):
         "ferramentas_trafego": MarketingVitrineService.serialize_ferramentas_trafego(cfg),
         "publicacoes": pubs_list,
         "trafego_30d": MarketingAdminService.consolidar_trafego_ultimos_dias(30),
+        "estatisticas_performance": PerformanceInsightEngine.consolidar_painel(dias=30),
         "solicitacoes_b2g": {
             "contadores": {
                 "novas": int(b2g_counts["novas"] or 0),
@@ -189,6 +194,14 @@ def obter_panorama_gestao_marketing(request: HttpRequest, q: str = ""):
         },
         "certames_disponiveis": certames_opts,
     }
+
+
+@router.get("/estatisticas-performance")
+def obter_estatisticas_usuarios_e_performance(request: HttpRequest, dias: int = 30):
+    """Retorna painel consolidado de consentimento LGPD, perfil de uso e Web Vitals."""
+    principal: StaffPrincipal = request.auth
+    require_staff_roles(principal, *READ_ROLES)
+    return PerformanceInsightEngine.consolidar_painel(dias=dias)
 
 
 @router.get("/preview-vitrine")

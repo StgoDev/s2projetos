@@ -3,37 +3,24 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
 import { Suspense, useEffect, useState } from "react";
+import LgpdConsentCenter from "@/components/marketing/LgpdConsentCenter";
+import {
+  LgpdConsentPolicy,
+  OPEN_PRIVACY_PREFS_EVENT,
+  UTM_COOKIE_NAME,
+  readFirstPartyCookie,
+  writeFirstPartyCookie,
+  type LgpdConsentSnapshot,
+} from "@/domain/marketing/LgpdConsentPolicy";
 import type { MarketingFerramentasTrafego } from "@/domain/marketing/MarketingTypes";
+import { WebPerformanceCollector } from "@/domain/marketing/WebPerformanceCollector";
 
-const CONSENT_COOKIE_NAME = "s2_lgpd_consent";
-const UTM_COOKIE_NAME = "s2_utm_attr";
-export const OPEN_PRIVACY_PREFS_EVENT = "s2:open-lgpd-preferences";
-
-type ConsentChoice = "granted" | "essential" | null;
+export { OPEN_PRIVACY_PREFS_EVENT };
 
 export interface StoredUtmAttribution {
   utm_source: string;
   utm_medium: string;
   utm_campaign: string;
-}
-
-function readCookieValue(name: string): string {
-  if (typeof document === "undefined") return "";
-  const prefix = `${name}=`;
-  const parts = document.cookie.split(";");
-  for (const raw of parts) {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length));
-    }
-  }
-  return "";
-}
-
-function writeFirstPartyCookie(name: string, value: string, maxAgeDays = 30): void {
-  if (typeof document === "undefined") return;
-  const maxAge = maxAgeDays * 24 * 60 * 60;
-  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax`;
 }
 
 export function readStoredUtmAttribution(): StoredUtmAttribution {
@@ -51,7 +38,7 @@ export function readStoredUtmAttribution(): StoredUtmAttribution {
     }
   }
 
-  const rawCookie = readCookieValue(UTM_COOKIE_NAME);
+  const rawCookie = readFirstPartyCookie(UTM_COOKIE_NAME);
   if (rawCookie) {
     try {
       const parsed = JSON.parse(rawCookie) as Partial<StoredUtmAttribution>;
@@ -82,7 +69,15 @@ function isProtectedNonMarketingRoute(pathname: string): boolean {
   );
 }
 
-function FirstPartyTrafficCapture() {
+interface TrafficCaptureProps {
+  allowPerformanceStats: boolean;
+  allowMarketingPublic: boolean;
+}
+
+function FirstPartyTrafficAndPerformanceCapture({
+  allowPerformanceStats,
+  allowMarketingPublic,
+}: TrafficCaptureProps) {
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
 
@@ -91,23 +86,33 @@ function FirstPartyTrafficCapture() {
       return;
     }
 
-    const src = (searchParams.get("utm_source") || "").trim();
-    const med = (searchParams.get("utm_medium") || "").trim();
-    const cmp = (searchParams.get("utm_campaign") || "").trim();
-    if (src || med || cmp) {
-      writeFirstPartyCookie(
-        UTM_COOKIE_NAME,
-        JSON.stringify({
-          utm_source: src || "direto",
-          utm_medium: med || "organico",
-          utm_campaign: cmp || "institucional",
-        }),
-        14
-      );
+    if (allowMarketingPublic) {
+      const src = (searchParams.get("utm_source") || "").trim();
+      const med = (searchParams.get("utm_medium") || "").trim();
+      const cmp = (searchParams.get("utm_campaign") || "").trim();
+      if (src || med || cmp) {
+        writeFirstPartyCookie(
+          UTM_COOKIE_NAME,
+          JSON.stringify({
+            utm_source: src || "direto",
+            utm_medium: med || "organico",
+            utm_campaign: cmp || "institucional",
+          }),
+          14
+        );
+      }
+    }
+
+    if (!allowPerformanceStats && !allowMarketingPublic) {
+      return;
     }
 
     let tipoEvento = "";
     let slugRef = "";
+    const isDetailPage =
+      (pathname.startsWith("/noticias/") && pathname.length > "/noticias/".length) ||
+      (pathname.startsWith("/editais/") && pathname.length > "/editais/".length);
+
     if (pathname === "/") {
       tipoEvento = "VISITA_VITRINE";
       slugRef = "home";
@@ -119,92 +124,98 @@ function FirstPartyTrafficCapture() {
       slugRef = pathname.replace("/editais/", "");
     }
 
-    if (!tipoEvento) return;
-
-    const attr = readStoredUtmAttribution();
+    const attr = allowMarketingPublic
+      ? readStoredUtmAttribution()
+      : { utm_source: "direto", utm_medium: "organico", utm_campaign: "institucional" };
     const isMobile = window.matchMedia("(max-width: 768px)").matches;
 
-    void fetch("/api/marketing/evento", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tipo_evento: tipoEvento,
-        utm_source: attr.utm_source,
-        utm_medium: attr.utm_medium,
-        utm_campaign: attr.utm_campaign,
-        dispositivo: isMobile ? "mobile" : "desktop",
-        slug_referencia: slugRef,
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  }, [pathname, searchParams]);
+    if (tipoEvento) {
+      void fetch("/api/marketing/evento", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tipo_evento: tipoEvento,
+          utm_source: attr.utm_source,
+          utm_medium: attr.utm_medium,
+          utm_campaign: attr.utm_campaign,
+          dispositivo: isMobile ? "mobile" : "desktop",
+          slug_referencia: slugRef,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+
+    // Coleta RUM de performance (TTFB / LCP / Dispositivo / Rede / Turno BRT) sob consentimento
+    const cleanupPerf = allowPerformanceStats
+      ? WebPerformanceCollector.scheduleMeasurement(pathname)
+      : () => {};
+
+    // Pulso anônimo de leitura engajada (30s) em páginas de edital ou notícia
+    let engagedTimer: number | null = null;
+    if (allowPerformanceStats && isDetailPage) {
+      engagedTimer = window.setTimeout(() => {
+        if (document.visibilityState === "visible") {
+          void fetch("/api/marketing/evento", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tipo_evento: "LEITURA_ENGAJADA_30S",
+              utm_source: attr.utm_source,
+              utm_medium: attr.utm_medium,
+              utm_campaign: attr.utm_campaign,
+              dispositivo: isMobile ? "mobile" : "desktop",
+              slug_referencia: slugRef,
+            }),
+            keepalive: true,
+          }).catch(() => {});
+        }
+      }, 30000);
+    }
+
+    return () => {
+      cleanupPerf();
+      if (engagedTimer !== null) {
+        window.clearTimeout(engagedTimer);
+      }
+    };
+  }, [pathname, searchParams, allowPerformanceStats, allowMarketingPublic]);
 
   return null;
 }
 
-interface PublicMarketingOrchestratorProps {
+interface PublicScriptsGateProps {
+  pathname: string;
+  hydrated: boolean;
+  consent: LgpdConsentSnapshot;
   ferramentas: MarketingFerramentasTrafego;
 }
 
-/**
- * Orquestrador Público de Tráfego e Ferramentas de Mercado (Google Consent Mode v2 & LGPD):
- * - Isolamento arquitetural estrito (Regra 01): retorna `null` em `/candidato/*` e `/gestao/*`,
- *   garantindo que nenhum script externo jamais seja carregado em áreas com CPF ou dados sensíveis.
- * - Nas rotas públicas (`/`, `/noticias`, `/editais`), gerencia Consent Mode v2 e carrega
- *   GTM, GA4, Google Ads, Meta Pixel, LinkedIn Insight e Clarity somente após consentimento ativo.
- */
-export default function PublicMarketingOrchestrator({
+function PublicMarketingScriptsGate({
+  pathname,
+  hydrated,
+  consent,
   ferramentas,
-}: PublicMarketingOrchestratorProps) {
-  const pathname = usePathname() || "/";
-  const [consent, setConsent] = useState<ConsentChoice>("essential");
-  const [hydrated, setHydrated] = useState(false);
-  const [showBanner, setShowBanner] = useState(false);
-
-  useEffect(() => {
-    const saved = readCookieValue(CONSENT_COOKIE_NAME);
-    if (saved === "granted" || saved === "essential") {
-      setConsent(saved);
-      setShowBanner(false);
-    } else {
-      setConsent(null);
-      setShowBanner(
-        Boolean(ferramentas.banner_consentimento_ativo && ferramentas.possui_tags_ativas)
-      );
-    }
-    setHydrated(true);
-
-    function handleOpenPreferences() {
-      setShowBanner(true);
-    }
-    window.addEventListener(OPEN_PRIVACY_PREFS_EVENT, handleOpenPreferences);
-    return () => {
-      window.removeEventListener(OPEN_PRIVACY_PREFS_EVENT, handleOpenPreferences);
-    };
-  }, [ferramentas.banner_consentimento_ativo, ferramentas.possui_tags_ativas]);
-
-  // Blindagem LGPD Regra 01: bloqueio absoluto em áreas autenticadas / candidato / gestão
+}: PublicScriptsGateProps) {
+  // Blindagem LGPD Regra 01: bloqueio absoluto de scripts e telemetria em áreas autenticadas
   if (isProtectedNonMarketingRoute(pathname)) {
     return null;
   }
 
-  function applyChoice(nextChoice: "granted" | "essential") {
-    writeFirstPartyCookie(CONSENT_COOKIE_NAME, nextChoice, 180);
-    setConsent(nextChoice);
-    setShowBanner(false);
-  }
-
-  const marketingAllowed = hydrated && consent === "granted";
+  const statsAllowed = hydrated && consent.decided && consent.performance_stats;
+  const marketingAllowed = hydrated && consent.decided && consent.marketing_public;
   const gtagPrimaryId =
     ferramentas.ga4_measurement_id || ferramentas.google_ads_id || "";
 
   return (
     <>
       <Suspense fallback={null}>
-        <FirstPartyTrafficCapture />
+        <FirstPartyTrafficAndPerformanceCapture
+          allowPerformanceStats={statsAllowed}
+          allowMarketingPublic={marketingAllowed}
+        />
       </Suspense>
 
-      {/* Google Consent Mode v2 Base (sempre inicia negado por padrão — Privacy by Default) */}
+      {/* Google Consent Mode v2 Granular (Privacy by Default) */}
       {ferramentas.possui_tags_ativas ? (
         <Script id="s2-consent-mode-v2" strategy="afterInteractive">
           {`
@@ -214,7 +225,7 @@ export default function PublicMarketingOrchestrator({
               'ad_storage': '${marketingAllowed ? "granted" : "denied"}',
               'ad_user_data': '${marketingAllowed ? "granted" : "denied"}',
               'ad_personalization': '${marketingAllowed ? "granted" : "denied"}',
-              'analytics_storage': '${marketingAllowed ? "granted" : "denied"}'
+              'analytics_storage': '${statsAllowed ? "granted" : "denied"}'
             });
           `}
         </Script>
@@ -233,8 +244,9 @@ export default function PublicMarketingOrchestrator({
         </Script>
       ) : null}
 
-      {/* Google Analytics 4 (GA4) / Google Ads */}
-      {marketingAllowed && gtagPrimaryId ? (
+      {/* Google Analytics 4 (GA4 sob Estatísticas) / Google Ads (sob Marketing) */}
+      {(statsAllowed && ferramentas.ga4_measurement_id) ||
+      (marketingAllowed && ferramentas.google_ads_id) ? (
         <>
           <Script
             src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(
@@ -248,12 +260,12 @@ export default function PublicMarketingOrchestrator({
               function gtag(){dataLayer.push(arguments);}
               gtag('js', new Date());
               ${
-                ferramentas.ga4_measurement_id
+                statsAllowed && ferramentas.ga4_measurement_id
                   ? `gtag('config', '${ferramentas.ga4_measurement_id}', { anonymize_ip: true });`
                   : ""
               }
               ${
-                ferramentas.google_ads_id
+                marketingAllowed && ferramentas.google_ads_id
                   ? `gtag('config', '${ferramentas.google_ads_id}');`
                   : ""
               }
@@ -300,7 +312,7 @@ export default function PublicMarketingOrchestrator({
       ) : null}
 
       {/* Microsoft Clarity (UX & Mapas de Calor restrito exclusivamente à vitrine pública) */}
-      {marketingAllowed && ferramentas.clarity_project_id ? (
+      {statsAllowed && ferramentas.clarity_project_id ? (
         <Script id="s2-clarity-public" strategy="afterInteractive">
           {`
             (function(c,l,a,r,i,t,y){
@@ -311,59 +323,76 @@ export default function PublicMarketingOrchestrator({
           `}
         </Script>
       ) : null}
+    </>
+  );
+}
 
-      {/* Barra Discreta de Preferências de Cookies e Privacidade (LGPD) */}
-      {hydrated && showBanner ? (
-        <div
-          role="region"
-          aria-label="Preferências de privacidade e cookies LGPD"
-          style={{
-            position: "fixed",
-            bottom: "1rem",
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: "min(860px, calc(100% - 2rem))",
-            zIndex: 10020,
-            backgroundColor: "var(--surface)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-md)",
-            boxShadow: "var(--shadow-md)",
-            padding: "0.95rem 1.15rem",
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.85rem",
-          }}
-        >
-          <div style={{ flex: "1 1 380px", fontSize: "0.85rem" }}>
-            <strong style={{ color: "var(--navy-900)" }}>
-              Transparência e Privacidade de Dados (LGPD):
-            </strong>{" "}
-            Utilizamos cookies essenciais para segurança e sessão, e métricas opcionais apenas nas
-            páginas públicas para aprimorar a divulgação de editais (nunca na Área do Candidato).
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            <button
-              type="button"
-              className="btn-outline-brand"
-              style={{ fontSize: "0.82rem", padding: "0.38rem 0.75rem" }}
-              onClick={() => applyChoice("essential")}
-            >
-              Apenas Essenciais
-            </button>
-            <button
-              type="button"
-              className="btn-solid-brand"
-              style={{ fontSize: "0.82rem", padding: "0.38rem 0.85rem" }}
-              onClick={() => applyChoice("granted")}
-            >
-              Aceitar Métricas Públicas
-            </button>
-          </div>
-        </div>
-      ) : null}
+interface PublicMarketingOrchestratorProps {
+  ferramentas: MarketingFerramentasTrafego;
+}
+
+export default function PublicMarketingOrchestrator({
+  ferramentas,
+}: PublicMarketingOrchestratorProps) {
+  const pathname = usePathname() || "/";
+  const [consent, setConsent] = useState<LgpdConsentSnapshot>(() =>
+    LgpdConsentPolicy.undecidedDefault()
+  );
+  const [hydrated, setHydrated] = useState(false);
+  const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+
+  useEffect(() => {
+    setConsent(LgpdConsentPolicy.readFromCookie());
+    setHydrated(true);
+
+    function handleOpenPreferences() {
+      setPrefsModalOpen(true);
+    }
+    window.addEventListener(OPEN_PRIVACY_PREFS_EVENT, handleOpenPreferences);
+    return () => {
+      window.removeEventListener(OPEN_PRIVACY_PREFS_EVENT, handleOpenPreferences);
+    };
+  }, []);
+
+  function handleSaveConsent(nextSnapshot: LgpdConsentSnapshot) {
+    const hadPrevOptIn =
+      consent.decided && (consent.performance_stats || consent.marketing_public);
+    const verb = LgpdConsentPolicy.classifyDecisionVerb(nextSnapshot, hadPrevOptIn);
+
+    LgpdConsentPolicy.persistToCookie(nextSnapshot);
+    setConsent(nextSnapshot);
+    setPrefsModalOpen(false);
+
+    // Contabiliza de forma 100% anônima a decisão de governança LGPD
+    void fetch("/api/marketing/consentimento", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decisao: verb }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  const isProtected = isProtectedNonMarketingRoute(pathname);
+
+  return (
+    <>
+      <LgpdConsentCenter
+        hydrated={hydrated}
+        bannerAtivo={ferramentas.banner_consentimento_ativo}
+        isProtectedRoute={isProtected}
+        consent={consent}
+        modalOpen={prefsModalOpen}
+        onOpenModal={() => setPrefsModalOpen(true)}
+        onCloseModal={() => setPrefsModalOpen(false)}
+        onSaveConsent={handleSaveConsent}
+      />
+
+      <PublicMarketingScriptsGate
+        pathname={pathname}
+        hydrated={hydrated}
+        consent={consent}
+        ferramentas={ferramentas}
+      />
     </>
   );
 }

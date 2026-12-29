@@ -182,3 +182,61 @@ test("Imagem opcional de compartilhamento social (OpenGraph/UTM) e Editor dedica
   assert.match(noticiaSlugSrc, /displayImageUrl/);
   assert.match(noticiaSlugSrc, /<figure\b/i);
 });
+
+test("Central de Preferências de Privacidade e Cookies (LGPD), Web Vitals e Painel de Performance operam sem localStorage e com isolamento estrito", () => {
+  const policyPath = path.join(srcRoot, "domain/marketing/LgpdConsentPolicy.ts");
+  const collectorPath = path.join(
+    srcRoot,
+    "domain/marketing/WebPerformanceCollector.ts"
+  );
+  const centerPath = path.join(
+    srcRoot,
+    "components/marketing/LgpdConsentCenter.tsx"
+  );
+  const perfPanelPath = path.join(
+    srcRoot,
+    "components/marketing/MarketingAnalyticsPerformancePanel.tsx"
+  );
+  const orchPath = path.join(
+    srcRoot,
+    "components/marketing/PublicMarketingOrchestrator.tsx"
+  );
+
+  assert.ok(fs.existsSync(policyPath));
+  assert.ok(fs.existsSync(collectorPath));
+  assert.ok(fs.existsSync(centerPath));
+  assert.ok(fs.existsSync(perfPanelPath));
+  assert.ok(
+    fs.existsSync(path.join(srcRoot, "app/api/marketing/consentimento/route.ts"))
+  );
+  assert.ok(
+    fs.existsSync(path.join(srcRoot, "app/api/marketing/performance/route.ts"))
+  );
+
+  const policySrc = fs.readFileSync(policyPath, "utf8");
+  const collectorSrc = fs.readFileSync(collectorPath, "utf8");
+  const centerSrc = fs.readFileSync(centerPath, "utf8");
+  const perfPanelSrc = fs.readFileSync(perfPanelPath, "utf8");
+  const orchSrc = fs.readFileSync(orchPath, "utf8");
+
+  // 1. Governança granular LGPD com cookie First-Party (zero localStorage)
+  assert.match(policySrc, /export class LgpdConsentPolicy/);
+  assert.match(policySrc, /performance_stats/);
+  assert.match(policySrc, /marketing_public/);
+  assert.doesNotMatch(policySrc, /localStorage/);
+
+  // 2. Aviso inicial funciona sem depender de GTM externo e Central LGPD abre em todas as rotas
+  assert.match(centerSrc, /Preferências de Privacidade e Cookies \(LGPD\)/);
+  assert.match(centerSrc, /Apenas Essenciais/);
+  assert.match(centerSrc, /Personalizar/);
+  assert.match(centerSrc, /Salvar Minhas Preferências/);
+  assert.match(orchSrc, /<LgpdConsentCenter/);
+  assert.match(orchSrc, /<PublicMarketingScriptsGate/);
+
+  // 3. Coletor Web Vitals (TTFB/LCP) restrito às rotas públicas e integrado ao painel de gestão
+  assert.match(collectorSrc, /largest-contentful-paint/);
+  assert.match(collectorSrc, /ttfb_ms/);
+  assert.match(perfPanelSrc, /Performance Real do Sistema no Navegador dos Usuários/);
+  assert.match(perfPanelSrc, /Diagnóstico Automático &amp; Ações para Aumentar a Performance/);
+  assert.match(perfPanelSrc, /Escolhas dos Usuários nas Preferências de Privacidade e Cookies/);
+});

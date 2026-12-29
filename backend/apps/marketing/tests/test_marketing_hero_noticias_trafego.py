@@ -372,3 +372,85 @@ def test_marketing_imagem_social_opcional_magic_bytes_contingencia_e_auditoria()
     assert r_rem.json()["possui_imagem_social"] is False
     assert r_rem.json()["imagem_social_url"] == ""
     assert client.get(f"/api/v1/marketing/midia/{sha_img}").status_code == 404
+
+
+@pytest.mark.django_db
+def test_lgpd_consentimento_estatisticas_usuarios_e_performance_web_vitals():
+    client = Client()
+    token_mkt = _create_staff_token("analista.perf", SystemRole.MARKETING_COMUNICACAO)
+
+    # 1. Decisões granulares de consentimento LGPD
+    for dec in (
+        "ACEITE_COMPLETO",
+        "ACEITE_COMPLETO",
+        "PERSONALIZADO_ESTATISTICAS",
+        "APENAS_ESSENCIAIS",
+    ):
+        r_c = client.post(
+            "/api/v1/marketing/telemetria/consentimento",
+            data=json.dumps({"decisao": dec}),
+            content_type="application/json",
+        )
+        assert r_c.status_code == 200
+
+    assert (
+        client.post(
+            "/api/v1/marketing/telemetria/consentimento",
+            data=json.dumps({"decisao": "DECISAO_INVALIDA"}),
+            content_type="application/json",
+        ).status_code
+        == 400
+    )
+
+    # 2. Amostras anônimas de Web Vitals (TTFB/LCP) e perfil técnico de usuários
+    amostras = [
+        ("home", "mobile", "rapida_wifi_4g", 180, 1250, 900),
+        ("home", "mobile", "movel_lenta_3g_2g", 420, 2100, 1500),
+        ("edital_detalhe", "mobile", "movel_lenta_3g_2g", 950, 3400, 2600),
+        ("noticias_lista", "desktop", "rapida_wifi_4g", 120, 800, 620),
+    ]
+    for rota, disp, conn, ttfb, lcp, dom in amostras:
+        r_p = client.post(
+            "/api/v1/marketing/telemetria/performance",
+            data=json.dumps(
+                {
+                    "rota_grupo": rota,
+                    "dispositivo": disp,
+                    "tipo_conexao": conn,
+                    "ttfb_ms": ttfb,
+                    "lcp_ms": lcp,
+                    "dom_interactive_ms": dom,
+                }
+            ),
+            content_type="application/json",
+        )
+        assert r_p.status_code == 200
+
+    # Bloqueia tentativa de enviar rota restrita (/candidato ou inválida)
+    assert (
+        client.post(
+            "/api/v1/marketing/telemetria/performance",
+            data=json.dumps({"rota_grupo": "candidato_privado", "ttfb_ms": 100}),
+            content_type="application/json",
+        ).status_code
+        == 400
+    )
+
+    # 3. Painel consolidado do PerformanceInsightEngine em /gestao/marketing
+    r_stats = client.get(
+        "/api/v1/gestao/marketing/estatisticas-performance?dias=7",
+        HTTP_AUTHORIZATION=f"Bearer {token_mkt}",
+    )
+    assert r_stats.status_code == 200
+    painel = r_stats.json()
+    assert painel["janela_dias"] == 7
+    assert painel["consentimento_lgpd"]["aceite_completo"] == 2
+    assert painel["consentimento_lgpd"]["personalizado_estatisticas"] == 1
+    assert painel["consentimento_lgpd"]["apenas_essenciais"] == 1
+    assert painel["consentimento_lgpd"]["taxa_adesao_estatisticas_pct"] == 75.0
+    assert painel["perfil_usuarios"]["dispositivos"]["mobile"] == 3
+    assert painel["perfil_usuarios"]["dispositivos"]["desktop"] == 1
+    assert painel["perfil_usuarios"]["dispositivos"]["mobile_pct"] == 75.0
+    assert painel["performance_sistema"]["total_amostras"] == 4
+    assert len(painel["performance_sistema"]["por_rota"]) == 3
+    assert len(painel["recomendacoes_otimizacao"]) >= 2

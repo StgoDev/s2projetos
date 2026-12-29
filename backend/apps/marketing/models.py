@@ -308,6 +308,8 @@ class TipoEventoTrafego(models.TextChoices):
     CLIQUE_DESTAQUE_HERO = "CLIQUE_DESTAQUE_HERO", "Clique em Campanha/Destaque do Hero"
     LEITURA_NOTICIA = "LEITURA_NOTICIA", "Leitura de Notícia ou Comunicado"
     LEITURA_EDITAL = "LEITURA_EDITAL", "Visualização de Página de Edital"
+    DOWNLOAD_PDF_EDITAL = "DOWNLOAD_PDF_EDITAL", "Download do PDF Oficial de Edital"
+    LEITURA_ENGAJADA_30S = "LEITURA_ENGAJADA_30S", "Leitura Engajada (>= 30s)"
     INICIO_INSCRICAO = "INICIO_INSCRICAO", "Acesso ao Fluxo de Inscrição"
     SOLICITACAO_ORGAO_B2G = "SOLICITACAO_ORGAO_B2G", "Solicitação de Proposta por Órgão Público"
 
@@ -436,3 +438,260 @@ class SolicitacaoPropostaOrgao(SoftArchiveAuditModel):
     class Meta:
         db_table = "marketing_solicitacao_proposta_orgao"
         ordering = ["-created_at"]
+
+
+VALID_ROTA_GRUPOS = (
+    "home",
+    "editais_lista",
+    "edital_detalhe",
+    "noticias_lista",
+    "noticia_detalhe",
+)
+VALID_DISPOSITIVOS = ("mobile", "tablet", "desktop")
+VALID_CONEXOES = ("rapida_wifi_4g", "movel_lenta_3g_2g", "nao_informada")
+
+
+class TipoDecisaoConsentimentoLgpd(models.TextChoices):
+    ACEITE_COMPLETO = (
+        "ACEITE_COMPLETO",
+        "Aceite Completo (Estatísticas & Comunicação)",
+    )
+    PERSONALIZADO_ESTATISTICAS = (
+        "PERSONALIZADO_ESTATISTICAS",
+        "Personalizado (Estatísticas & Performance)",
+    )
+    APENAS_ESSENCIAIS = (
+        "APENAS_ESSENCIAIS",
+        "Apenas Cookies Essenciais",
+    )
+    REVOGACAO_PREFERENCIAS = (
+        "REVOGACAO_PREFERENCIAS",
+        "Revisão / Revogação na Central LGPD",
+    )
+
+
+class MetricaConsentimentoDiaria(models.Model):
+    """Contagem diária 100% anônima das preferências de privacidade e cookies (LGPD)."""
+
+    id = models.BigAutoField(primary_key=True)
+    data_brt = models.DateField(db_index=True)
+    decisao = models.CharField(
+        max_length=36,
+        choices=TipoDecisaoConsentimentoLgpd.choices,
+        db_index=True,
+    )
+    contagem = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "marketing_metrica_consentimento_diaria"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["data_brt", "decisao"],
+                name="uniq_metrica_consentimento_diaria",
+            ),
+        ]
+
+    @classmethod
+    def registrar_decisao(cls, *, data_brt, decisao: str) -> None:
+        if decisao not in TipoDecisaoConsentimentoLgpd.values:
+            return
+        updated = cls.objects.filter(
+            data_brt=data_brt,
+            decisao=decisao,
+        ).update(contagem=F("contagem") + 1, updated_at=timezone.now())
+        if updated == 0:
+            try:
+                with transaction.atomic():
+                    cls.objects.create(data_brt=data_brt, decisao=decisao, contagem=1)
+            except IntegrityError:
+                cls.objects.filter(data_brt=data_brt, decisao=decisao).update(
+                    contagem=F("contagem") + 1,
+                    updated_at=timezone.now(),
+                )
+
+
+class FaixaHorariaBrt(models.TextChoices):
+    MANHA_06_12 = "MANHA_06_12", "Manhã (06h às 11h59 BRT)"
+    TARDE_12_18 = "TARDE_12_18", "Tarde (12h às 17h59 BRT)"
+    NOITE_18_00 = "NOITE_18_00", "Noite (18h às 23h59 BRT)"
+    MADRUGADA_00_06 = "MADRUGADA_00_06", "Madrugada (00h às 05h59 BRT)"
+
+
+class MetricaPerfilAcessoDiaria(models.Model):
+    """Estatística anônima agregada do perfil técnico, rota e turno dos usuários (LGPD)."""
+
+    id = models.BigAutoField(primary_key=True)
+    data_brt = models.DateField(db_index=True)
+    rota_grupo = models.CharField(max_length=32, db_index=True)
+    dispositivo = models.CharField(max_length=16, default="desktop")
+    tipo_conexao = models.CharField(max_length=24, default="nao_informada")
+    faixa_horaria_brt = models.CharField(
+        max_length=20,
+        choices=FaixaHorariaBrt.choices,
+        default=FaixaHorariaBrt.TARDE_12_18,
+    )
+    contagem = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "marketing_metrica_perfil_acesso_diaria"
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "data_brt",
+                    "rota_grupo",
+                    "dispositivo",
+                    "tipo_conexao",
+                    "faixa_horaria_brt",
+                ],
+                name="uniq_metrica_perfil_acesso_diaria",
+            ),
+        ]
+
+    @staticmethod
+    def classificar_faixa_horaria_brt(hora_brt: int) -> str:
+        if 6 <= hora_brt < 12:
+            return FaixaHorariaBrt.MANHA_06_12
+        if 12 <= hora_brt < 18:
+            return FaixaHorariaBrt.TARDE_12_18
+        if 18 <= hora_brt <= 23:
+            return FaixaHorariaBrt.NOITE_18_00
+        return FaixaHorariaBrt.MADRUGADA_00_06
+
+    @classmethod
+    def registrar_acesso(
+        cls,
+        *,
+        data_brt,
+        rota_grupo: str,
+        dispositivo: str,
+        tipo_conexao: str,
+        hora_brt: int,
+    ) -> None:
+        rota = rota_grupo if rota_grupo in VALID_ROTA_GRUPOS else "home"
+        disp = dispositivo if dispositivo in VALID_DISPOSITIVOS else "desktop"
+        conn = tipo_conexao if tipo_conexao in VALID_CONEXOES else "nao_informada"
+        faixa = cls.classificar_faixa_horaria_brt(hora_brt)
+
+        updated = cls.objects.filter(
+            data_brt=data_brt,
+            rota_grupo=rota,
+            dispositivo=disp,
+            tipo_conexao=conn,
+            faixa_horaria_brt=faixa,
+        ).update(contagem=F("contagem") + 1, updated_at=timezone.now())
+
+        if updated == 0:
+            try:
+                with transaction.atomic():
+                    cls.objects.create(
+                        data_brt=data_brt,
+                        rota_grupo=rota,
+                        dispositivo=disp,
+                        tipo_conexao=conn,
+                        faixa_horaria_brt=faixa,
+                        contagem=1,
+                    )
+            except IntegrityError:
+                cls.objects.filter(
+                    data_brt=data_brt,
+                    rota_grupo=rota,
+                    dispositivo=disp,
+                    tipo_conexao=conn,
+                    faixa_horaria_brt=faixa,
+                ).update(contagem=F("contagem") + 1, updated_at=timezone.now())
+
+
+class MetricaPerformanceRotaDiaria(models.Model):
+    """Telemetria RUM (Web Vitals: TTFB, LCP e Interatividade) agregada por rota e dispositivo."""
+
+    id = models.BigAutoField(primary_key=True)
+    data_brt = models.DateField(db_index=True)
+    rota_grupo = models.CharField(max_length=32, db_index=True)
+    dispositivo = models.CharField(max_length=16, default="desktop")
+    amostras = models.PositiveIntegerField(default=0)
+    soma_ttfb_ms = models.BigIntegerField(default=0)
+    soma_lcp_ms = models.BigIntegerField(default=0)
+    soma_dom_interactive_ms = models.BigIntegerField(default=0)
+    rapidos_count = models.PositiveIntegerField(default=0)
+    moderados_count = models.PositiveIntegerField(default=0)
+    lentos_count = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "marketing_metrica_performance_rota_diaria"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["data_brt", "rota_grupo", "dispositivo"],
+                name="uniq_metrica_perf_rota_diaria",
+            ),
+        ]
+
+    @classmethod
+    def registrar_amostra(
+        cls,
+        *,
+        data_brt,
+        rota_grupo: str,
+        dispositivo: str,
+        ttfb_ms: int,
+        lcp_ms: int,
+        dom_interactive_ms: int,
+    ) -> None:
+        rota = rota_grupo if rota_grupo in VALID_ROTA_GRUPOS else "home"
+        disp = dispositivo if dispositivo in VALID_DISPOSITIVOS else "desktop"
+
+        safe_ttfb = max(1, min(60000, int(ttfb_ms or 0)))
+        safe_lcp = max(1, min(60000, int(lcp_ms or safe_ttfb)))
+        safe_dom = max(1, min(60000, int(dom_interactive_ms or safe_ttfb)))
+
+        inc_rap = 1 if safe_lcp <= 2500 else 0
+        inc_mod = 1 if 2500 < safe_lcp <= 4000 else 0
+        inc_len = 1 if safe_lcp > 4000 else 0
+
+        updated = cls.objects.filter(
+            data_brt=data_brt,
+            rota_grupo=rota,
+            dispositivo=disp,
+        ).update(
+            amostras=F("amostras") + 1,
+            soma_ttfb_ms=F("soma_ttfb_ms") + safe_ttfb,
+            soma_lcp_ms=F("soma_lcp_ms") + safe_lcp,
+            soma_dom_interactive_ms=F("soma_dom_interactive_ms") + safe_dom,
+            rapidos_count=F("rapidos_count") + inc_rap,
+            moderados_count=F("moderados_count") + inc_mod,
+            lentos_count=F("lentos_count") + inc_len,
+            updated_at=timezone.now(),
+        )
+
+        if updated == 0:
+            try:
+                with transaction.atomic():
+                    cls.objects.create(
+                        data_brt=data_brt,
+                        rota_grupo=rota,
+                        dispositivo=disp,
+                        amostras=1,
+                        soma_ttfb_ms=safe_ttfb,
+                        soma_lcp_ms=safe_lcp,
+                        soma_dom_interactive_ms=safe_dom,
+                        rapidos_count=inc_rap,
+                        moderados_count=inc_mod,
+                        lentos_count=inc_len,
+                    )
+            except IntegrityError:
+                cls.objects.filter(
+                    data_brt=data_brt,
+                    rota_grupo=rota,
+                    dispositivo=disp,
+                ).update(
+                    amostras=F("amostras") + 1,
+                    soma_ttfb_ms=F("soma_ttfb_ms") + safe_ttfb,
+                    soma_lcp_ms=F("soma_lcp_ms") + safe_lcp,
+                    soma_dom_interactive_ms=F("soma_dom_interactive_ms") + safe_dom,
+                    rapidos_count=F("rapidos_count") + inc_rap,
+                    moderados_count=F("moderados_count") + inc_mod,
+                    lentos_count=F("lentos_count") + inc_len,
+                    updated_at=timezone.now(),
+                )

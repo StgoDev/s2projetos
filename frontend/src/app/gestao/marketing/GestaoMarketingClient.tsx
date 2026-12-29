@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ClearableInput from "@/components/ClearableInput";
+import MarketingAnalyticsPerformancePanel from "@/components/marketing/MarketingAnalyticsPerformancePanel";
 import MarketingPublicationEditor, {
   type SavePublicationPayload,
 } from "@/components/marketing/MarketingPublicationEditor";
@@ -12,6 +13,7 @@ import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import SuspendedNotice from "@/components/SuspendedNotice";
 import {
+  type MarketingEstatisticasPerformancePanelData,
   type MarketingFerramentasTrafego,
   type MarketingGestaoPanorama,
   type MarketingInstitucionalInfo,
@@ -51,6 +53,9 @@ export default function GestaoMarketingClient({ initialPanorama, canEdit }: Prop
   const [novasB2gCount, setNovasB2gCount] = useState<number>(
     initialPanorama.solicitacoes_b2g.contadores.novas
   );
+  const [statsPanel, setStatsPanel] = useState<
+    MarketingEstatisticasPerformancePanelData | undefined
+  >(initialPanorama.estatisticas_performance);
 
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
@@ -97,6 +102,9 @@ export default function GestaoMarketingClient({ initialPanorama, canEdit }: Prop
       setPublicacoes(data.publicacoes);
       setLeadsB2g(data.solicitacoes_b2g.items);
       setNovasB2gCount(data.solicitacoes_b2g.contadores.novas);
+      if (data.estatisticas_performance) {
+        setStatsPanel(data.estatisticas_performance);
+      }
     }
   }
 
@@ -373,6 +381,32 @@ export default function GestaoMarketingClient({ initialPanorama, canEdit }: Prop
     );
   }
 
+  async function handleTrocarJanelaEstatisticas(dias: number) {
+    setErro("");
+    await runAction(
+      `mkt-stats-dias-${dias}`,
+      `Consolidando estatísticas de usuários e performance dos últimos ${dias} dias`,
+      async () => {
+        try {
+          const resp = await fetch(
+            `/api/gestao/proxy/marketing/estatisticas-performance?dias=${dias}`,
+            { cache: "no-store" }
+          );
+          const data = await resp.json();
+          if (!resp.ok) {
+            setErro(data?.detail || "Não foi possível carregar as estatísticas do período.");
+            return false;
+          }
+          setStatsPanel(data as MarketingEstatisticasPerformancePanelData);
+          return true;
+        } catch {
+          setErro("Falha de conexão ao consultar estatísticas de performance.");
+          return false;
+        }
+      }
+    );
+  }
+
   function abrirAjudaMarketing() {
     setAjudaNotice(
       SystemNotice.help(
@@ -602,7 +636,7 @@ export default function GestaoMarketingClient({ initialPanorama, canEdit }: Prop
               setActiveTab("TRAFEGO_FERRAMENTAS");
             }}
           >
-            Tráfego, UTMs &amp; Ferramentas
+            Estatísticas, LGPD &amp; Performance
           </button>
 
           <button
@@ -1202,260 +1236,19 @@ export default function GestaoMarketingClient({ initialPanorama, canEdit }: Prop
         </form>
       ) : null}
 
-      {/* ABA 3: Inteligência de Tráfego First-Party & Ferramentas de Mercado (LGPD) */}
+      {/* ABA 3: Preferências LGPD, Estatísticas de Usuários & Performance do Sistema */}
       {activeTab === "TRAFEGO_FERRAMENTAS" ? (
-        <div style={{ display: "grid", gap: "1.1rem" }}>
-          <div className="card">
-            <h2 style={{ marginTop: 0 }}>
-              Funil de Tráfego First-Party (Últimos {trafego.janela_dias} Dias — Sem PII / LGPD)
-            </h2>
-            <p className="form-hint" style={{ marginTop: 0 }}>
-              Métricas próprias contabilizadas diretamente pelo servidor da S2 Projetos (imunes a
-              bloqueadores de anúncios e 100% anônimas).
-            </p>
-
-            <div className="kpi-grid" style={{ marginBottom: "1.1rem" }}>
-              <div className="kpi-card">
-                <span className="kpi-value">{trafego.visitas_vitrine}</span>
-                <span className="kpi-label">Visitas na Home</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-value">{trafego.cliques_hero}</span>
-                <span className="kpi-label">Cliques no Hero</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-value">{trafego.leituras_noticias}</span>
-                <span className="kpi-label">Leituras de Notícias</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-value">{trafego.leituras_editais}</span>
-                <span className="kpi-label">Leituras de Editais</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-value">{trafego.solicitacoes_b2g}</span>
-                <span className="kpi-label">Contatos B2G Órgãos</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-value">
-                  {trafego.dispositivos.mobile} / {trafego.dispositivos.desktop}
-                </span>
-                <span className="kpi-label">Celular / Computador</span>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-                gap: "1rem",
-              }}
-            >
-              <div>
-                <h3 style={{ marginTop: 0, fontSize: "1rem" }}>Principais Origens (utm_source)</h3>
-                {trafego.canais_origem.length === 0 ? (
-                  <p className="form-hint">Nenhum evento de tráfego contabilizado no período.</p>
-                ) : (
-                  <ResponsiveTable ariaLabel="Origens de tráfego por canal">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">Origem / Mídia</th>
-                          <th scope="col">Interações</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {trafego.canais_origem.map((c, idx) => (
-                          <tr key={idx}>
-                            <td>
-                              <strong>{c.utm_source}</strong> ({c.utm_medium})
-                            </td>
-                            <td>{c.eventos}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </ResponsiveTable>
-                )}
-              </div>
-
-              <div>
-                <h3 style={{ marginTop: 0, fontSize: "1rem" }}>
-                  Campanhas Rastreadas (utm_campaign)
-                </h3>
-                {trafego.campanhas_utm.length === 0 ? (
-                  <p className="form-hint">Nenhuma campanha UTM registrada ainda.</p>
-                ) : (
-                  <ResponsiveTable ariaLabel="Desempenho por campanha UTM">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">Campanha</th>
-                          <th scope="col">Interações</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {trafego.campanhas_utm.map((cp, idx) => (
-                          <tr key={idx}>
-                            <td>
-                              <code>{cp.utm_campaign}</code> ({cp.utm_source})
-                            </td>
-                            <td>{cp.eventos}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </ResponsiveTable>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <form className="card" onSubmit={handleSalvarConfiguracaoGeral}>
-            <h2 style={{ marginTop: 0 }}>
-              Ferramentas de Gestão de Tráfego do Mercado (Google Consent Mode v2 &amp; LGPD)
-            </h2>
-            <p className="form-hint" style={{ marginTop: 0 }}>
-              Informe os códigos das ferramentas externas utilizadas pela equipe de marketing. Por
-              segurança arquitetural (Regra 01 LGPD), estas tags atuam{" "}
-              <strong>exclusivamente nas páginas públicas</strong> e são bloqueadas na Área do
-              Candidato e na Gestão Interna.
-            </p>
-
-            <div className="form-grid-12">
-              <div className="form-field col-4">
-                <label htmlFor="tag-gtm" className="form-label">
-                  Google Tag Manager (GTM-...)
-                </label>
-                <ClearableInput
-                  id="tag-gtm"
-                  type="text"
-                  placeholder="Ex.: GTM-ABC1234"
-                  value={ferramentas.gtm_container_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, gtm_container_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, gtm_container_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-4">
-                <label htmlFor="tag-ga4" className="form-label">
-                  Google Analytics 4 (G-...)
-                </label>
-                <ClearableInput
-                  id="tag-ga4"
-                  type="text"
-                  placeholder="Ex.: G-1A2B3C4D5E"
-                  value={ferramentas.ga4_measurement_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, ga4_measurement_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, ga4_measurement_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-4">
-                <label htmlFor="tag-gads" className="form-label">
-                  Google Ads (AW-...)
-                </label>
-                <ClearableInput
-                  id="tag-gads"
-                  type="text"
-                  placeholder="Ex.: AW-987654321"
-                  value={ferramentas.google_ads_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, google_ads_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, google_ads_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-4">
-                <label htmlFor="tag-pixel" className="form-label">
-                  Meta Pixel ID (Instagram / Facebook)
-                </label>
-                <ClearableInput
-                  id="tag-pixel"
-                  type="text"
-                  placeholder="Ex.: 123456789012345"
-                  value={ferramentas.meta_pixel_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, meta_pixel_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, meta_pixel_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-4">
-                <label htmlFor="tag-li" className="form-label">
-                  LinkedIn Insight Partner ID (B2G)
-                </label>
-                <ClearableInput
-                  id="tag-li"
-                  type="text"
-                  placeholder="Ex.: 5432109"
-                  value={ferramentas.linkedin_partner_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, linkedin_partner_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, linkedin_partner_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-4">
-                <label htmlFor="tag-clarity" className="form-label">
-                  Microsoft Clarity Project ID (UX Público)
-                </label>
-                <ClearableInput
-                  id="tag-clarity"
-                  type="text"
-                  placeholder="Ex.: k9x8z7w6v5"
-                  value={ferramentas.clarity_project_id}
-                  disabled={!canEdit || isBusy}
-                  onValueChange={(v) => setFerramentas((p) => ({ ...p, clarity_project_id: v }))}
-                  onClear={() => setFerramentas((p) => ({ ...p, clarity_project_id: "" }))}
-                />
-              </div>
-
-              <div className="form-field col-12">
-                <label
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={ferramentas.banner_consentimento_ativo}
-                    disabled={!canEdit || isBusy}
-                    onChange={(e) =>
-                      setFerramentas((p) => ({
-                        ...p,
-                        banner_consentimento_ativo: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span>
-                    Exibir barra de consentimento LGPD (Google Consent Mode v2) nas páginas
-                    públicas quando houver tags externas configuradas
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            {canEdit ? (
-              <div className="form-actions-bar">
-                <AsyncActionButton
-                  type="submit"
-                  className="btn-solid-brand"
-                  anyBusy={isBusy}
-                  loading={isActionBusy("mkt-salvar-config")}
-                  loadingLabel="Salvando tags..."
-                >
-                  Salvar Integrações de Tráfego
-                </AsyncActionButton>
-              </div>
-            ) : null}
-          </form>
-        </div>
+        <MarketingAnalyticsPerformancePanel
+          initialPanel={statsPanel}
+          fallbackTrafego30d={trafego}
+          ferramentas={ferramentas}
+          canEdit={canEdit}
+          isBusy={isBusy}
+          isActionBusy={isActionBusy}
+          onChangeFerramentas={setFerramentas}
+          onSalvarFerramentas={handleSalvarConfiguracaoGeral}
+          onTrocarJanelaDias={handleTrocarJanelaEstatisticas}
+        />
       ) : null}
 
       {/* ABA 4: Solicitações Institucionais de Órgãos Públicos (B2G) */}
