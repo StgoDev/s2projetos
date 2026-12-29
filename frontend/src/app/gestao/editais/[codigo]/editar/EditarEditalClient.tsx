@@ -9,7 +9,7 @@ import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
 import CronogramaStageCard from "@/components/CronogramaStageCard";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import SuspendedNotice from "@/components/SuspendedNotice";
-import { AsyncActivityBus } from "@/domain/ui/AsyncFeedbackTracker";
+import { AsyncActivityBus, RouteTransitionBus } from "@/domain/ui/AsyncFeedbackTracker";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import {
   CertameFormPreValidator,
@@ -490,9 +490,17 @@ export default function EditarEditalClient({
         return;
       }
 
+      const targetUrl = `/gestao/editais?editado=${encodeURIComponent(certame.codigo)}`;
       redirecting = true;
       setSaveState(CertameSaveProgressState.redirecting(certame.codigo));
-      router.push(`/gestao/editais?editado=${encodeURIComponent(certame.codigo)}`);
+      RouteTransitionBus.beginTo(
+        targetUrl,
+        window.location.pathname,
+        window.location.search,
+        window.location.origin
+      );
+      endGlobalProcessing(saveProcToken);
+      router.push(targetUrl);
       router.refresh();
     } catch (err) {
       const isTimeout = err instanceof DOMException && err.name === "AbortError";

@@ -127,6 +127,7 @@ class ConfiguracaoInstitucionalMarketing(SoftArchiveAuditModel):
     linkedin_partner_id = models.CharField(max_length=32, blank=True, default="")
     clarity_project_id = models.CharField(max_length=32, blank=True, default="")
     banner_consentimento_ativo = models.BooleanField(default=True)
+    priorizar_hero_por_uf_visitante = models.BooleanField(default=False)
     atualizado_por_id = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
@@ -695,3 +696,112 @@ class MetricaPerformanceRotaDiaria(models.Model):
                     lentos_count=F("lentos_count") + inc_len,
                     updated_at=timezone.now(),
                 )
+
+
+class MetricaGeograficaDiaria(models.Model):
+    """Métrica geográfica 100% agregada e livre de IP bruto para direcionamento de campanhas."""
+
+    id = models.BigAutoField(primary_key=True)
+    data_brt = models.DateField(db_index=True)
+    tipo_evento = models.CharField(
+        max_length=32,
+        choices=TipoEventoTrafego.choices,
+        db_index=True,
+    )
+    uf_origem = models.CharField(
+        max_length=20,
+        default="NAO_IDENTIFICADA",
+        db_index=True,
+    )
+    macro_regiao = models.CharField(max_length=24, default="NAO_IDENTIFICADA")
+    cidade_polo = models.CharField(max_length=80, blank=True, default="")
+    uf_interesse_certame = models.CharField(
+        max_length=8,
+        blank=True,
+        default="",
+        db_index=True,
+    )
+    utm_source = models.CharField(max_length=64, default="direto")
+    utm_campaign = models.CharField(max_length=80, default="institucional")
+    contagem = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "marketing_metrica_geografica_diaria"
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "data_brt",
+                    "tipo_evento",
+                    "uf_origem",
+                    "cidade_polo",
+                    "uf_interesse_certame",
+                    "utm_source",
+                    "utm_campaign",
+                ],
+                name="uniq_metrica_geografica_bucket_diario",
+            ),
+        ]
+
+    @classmethod
+    def registrar_evento_geografico(
+        cls,
+        *,
+        data_brt,
+        tipo_evento: str,
+        uf_origem: str,
+        macro_regiao: str,
+        cidade_polo: str = "",
+        uf_interesse_certame: str = "",
+        utm_source: str = "",
+        utm_medium_unused: str = "",
+        utm_campaign: str = "",
+    ) -> None:
+        del utm_medium_unused
+        src = (
+            re.sub(r"[^a-zA-Z0-9_.-]", "", (utm_source or "").strip().lower())[:64]
+            or "direto"
+        )
+        cmp = (
+            re.sub(r"[^a-zA-Z0-9_.-]", "", (utm_campaign or "").strip().lower())[:80]
+            or "institucional"
+        )
+        uf_o = (uf_origem or "NAO_IDENTIFICADA").strip().upper()[:20]
+        macro = (macro_regiao or "NAO_IDENTIFICADA").strip().upper()[:24]
+        cid = (cidade_polo or "").strip()[:80]
+        uf_int = (uf_interesse_certame or "").strip().upper()[:8]
+
+        updated = cls.objects.filter(
+            data_brt=data_brt,
+            tipo_evento=tipo_evento,
+            uf_origem=uf_o,
+            cidade_polo=cid,
+            uf_interesse_certame=uf_int,
+            utm_source=src,
+            utm_campaign=cmp,
+        ).update(contagem=F("contagem") + 1, updated_at=timezone.now())
+
+        if updated == 0:
+            try:
+                with transaction.atomic():
+                    cls.objects.create(
+                        data_brt=data_brt,
+                        tipo_evento=tipo_evento,
+                        uf_origem=uf_o,
+                        macro_regiao=macro,
+                        cidade_polo=cid,
+                        uf_interesse_certame=uf_int,
+                        utm_source=src,
+                        utm_campaign=cmp,
+                        contagem=1,
+                    )
+            except IntegrityError:
+                cls.objects.filter(
+                    data_brt=data_brt,
+                    tipo_evento=tipo_evento,
+                    uf_origem=uf_o,
+                    cidade_polo=cid,
+                    uf_interesse_certame=uf_int,
+                    utm_source=src,
+                    utm_campaign=cmp,
+                ).update(contagem=F("contagem") + 1, updated_at=timezone.now())

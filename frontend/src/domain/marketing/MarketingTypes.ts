@@ -33,6 +33,7 @@ export interface MarketingFerramentasTrafego {
   linkedin_partner_id: string;
   clarity_project_id: string;
   banner_consentimento_ativo: boolean;
+  priorizar_hero_por_uf_visitante?: boolean;
   possui_tags_ativas: boolean;
 }
 
@@ -81,6 +82,7 @@ export interface PublicacaoMarketingItem {
 
 export interface MarketingVitrineResponse {
   modo_preview: boolean;
+  uf_priorizada?: string;
   institucional: MarketingInstitucionalInfo;
   ferramentas_trafego: MarketingFerramentasTrafego;
   destaques_hero: PublicacaoMarketingItem[];
@@ -171,11 +173,48 @@ export interface MarketingOptimizationRecommendation {
   acao_recomendada: string;
 }
 
+export interface MarketingGeolocationSummary {
+  k_anonimato_minimo: number;
+  total_eventos_geograficos: number;
+  ufs_alcancadas_count: number;
+  uf_lider: string;
+  macro_regiao_lider: string;
+  uf_maior_interesse_certame: string;
+  por_uf_origem: Array<{
+    uf: string;
+    uf_nome: string;
+    macro_regiao_label: string;
+    acessos: number;
+    leituras_editais: number;
+    percentual: number;
+  }>;
+  cidades_polo: Array<{
+    uf: string;
+    cidade_label: string;
+    acessos: number;
+    percentual: number;
+    agrupado_k_anonimato: boolean;
+  }>;
+  afinidade_por_uf_certame: Array<{
+    uf: string;
+    uf_nome: string;
+    interacoes: number;
+    percentual: number;
+  }>;
+  campanhas_por_uf: Array<{
+    uf: string;
+    utm_campaign: string;
+    utm_source: string;
+    interacoes: number;
+  }>;
+}
+
 export interface MarketingEstatisticasPerformancePanelData {
   janela_dias: number;
   consentimento_lgpd: MarketingConsentSummary;
   perfil_usuarios: MarketingUserProfileStats;
   performance_sistema: MarketingSystemPerformanceSummary;
+  geolocalizacao?: MarketingGeolocationSummary;
   funil_jornada: MarketingTrafficSummary;
   recomendacoes_otimizacao: MarketingOptimizationRecommendation[];
 }

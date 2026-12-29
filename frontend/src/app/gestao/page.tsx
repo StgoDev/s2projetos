@@ -22,7 +22,7 @@ export default async function GestaoInternaPage({
   return (
     <section aria-labelledby="titulo-gestao-interna">
       <div className="section-header" style={{ marginBottom: "1.25rem" }}>
-        <span className="section-eyebrow">Painel Administrativo Next.js + API Python Headless</span>
+        <span className="section-eyebrow">Painel Administrativo</span>
         <h1 id="titulo-gestao-interna" className="section-title">
           Central de Governança e Operação de Certames
         </h1>

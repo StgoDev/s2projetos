@@ -9,9 +9,11 @@ from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.responses import Status
 
+from apps.marketing.geolocation import GeoLocationResolver
 from apps.marketing.models import (
     VALID_ROTA_GRUPOS,
     MetricaConsentimentoDiaria,
+    MetricaGeograficaDiaria,
     MetricaPerfilAcessoDiaria,
     MetricaPerformanceRotaDiaria,
     MetricaTrafegoDiaria,
@@ -63,9 +65,12 @@ class SolicitacaoPropostaPublicaIn(Schema):
 
 
 @router.get("/vitrine")
-def obter_vitrine_publica_marketing(request: HttpRequest):
+def obter_vitrine_publica_marketing(request: HttpRequest, uf: str = ""):
     """Retorna dados institucionais, destaques do `.hero-banner`, mural de notícias e tags LGPD."""
-    return MarketingVitrineService.obter_vitrine(modo_preview_staff=False)
+    return MarketingVitrineService.obter_vitrine(
+        modo_preview_staff=False,
+        uf_visitante=uf,
+    )
 
 
 @router.get("/noticias")
@@ -131,7 +136,33 @@ def registrar_evento_trafego_anonimo(request: HttpRequest, payload: EventoTrafeg
         dispositivo=payload.dispositivo,
         slug_referencia=payload.slug_referencia,
     )
-    return {"ok": True}
+
+    uf_detectada = ""
+    macro_detectada = ""
+    if request.headers.get("X-S2-Geo-Allowed") == "1":
+        geo = GeoLocationResolver.resolve(
+            request,
+            slug_referencia=payload.slug_referencia,
+        )
+        MetricaGeograficaDiaria.registrar_evento_geografico(
+            data_brt=timezone.localdate(),
+            tipo_evento=ev,
+            uf_origem=geo.uf_origem,
+            macro_regiao=geo.macro_regiao,
+            cidade_polo=geo.cidade_polo,
+            uf_interesse_certame=geo.uf_interesse_certame,
+            utm_source=payload.utm_source,
+            utm_campaign=payload.utm_campaign,
+        )
+        if geo.is_brazil_uf:
+            uf_detectada = geo.uf_origem
+            macro_detectada = geo.macro_regiao
+
+    return {
+        "ok": True,
+        "uf_detectada": uf_detectada,
+        "macro_regiao": macro_detectada,
+    }
 
 
 @router.post("/telemetria/consentimento")

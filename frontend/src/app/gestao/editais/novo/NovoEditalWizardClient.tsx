@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import ConfirmActionModal from "@/components/ConfirmActionModal";
 import CertameSaveStatusBar from "@/components/CertameSaveStatusBar";
@@ -10,7 +10,7 @@ import CronogramaStageCard from "@/components/CronogramaStageCard";
 import InlineSpinner from "@/components/InlineSpinner";
 import PdfUploadStatusBar from "@/components/PdfUploadStatusBar";
 import SuspendedNotice from "@/components/SuspendedNotice";
-import { AsyncActivityBus } from "@/domain/ui/AsyncFeedbackTracker";
+import { AsyncActivityBus, RouteTransitionBus } from "@/domain/ui/AsyncFeedbackTracker";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import {
   CertameFormPreValidator,
@@ -173,6 +173,9 @@ export default function NovoEditalWizardClient({
   }
   const [ocupado, setOcupado] = useState(false);
   const [cadastrandoOrgao, setCadastrandoOrgao] = useState(false);
+  const [isRefreshingOrgao, startOrgaoTransition] = useTransition();
+  const pendingOrgaoRefreshTokenRef = useRef<string | null>(null);
+  const orgaoTransitionEnteredRef = useRef(false);
   const [saveState, setSaveState] = useState<CertameSaveProgressState>(() =>
     CertameSaveProgressState.idle()
   );
@@ -202,6 +205,38 @@ export default function NovoEditalWizardClient({
       tokens.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (!pendingOrgaoRefreshTokenRef.current) {
+      orgaoTransitionEnteredRef.current = false;
+      return;
+    }
+    if (isRefreshingOrgao) {
+      orgaoTransitionEnteredRef.current = true;
+      return;
+    }
+    if (orgaoTransitionEnteredRef.current) {
+      orgaoTransitionEnteredRef.current = false;
+      const tokenToRelease = pendingOrgaoRefreshTokenRef.current;
+      pendingOrgaoRefreshTokenRef.current = null;
+      activeBusTokensRef.current.delete(tokenToRelease);
+      AsyncActivityBus.end(tokenToRelease);
+      setOcupado(false);
+      setCadastrandoOrgao(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (pendingOrgaoRefreshTokenRef.current && !orgaoTransitionEnteredRef.current) {
+        const tokenToRelease = pendingOrgaoRefreshTokenRef.current;
+        pendingOrgaoRefreshTokenRef.current = null;
+        activeBusTokensRef.current.delete(tokenToRelease);
+        AsyncActivityBus.end(tokenToRelease);
+        setOcupado(false);
+        setCadastrandoOrgao(false);
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [isRefreshingOrgao]);
   const [confirmacaoPendente, setConfirmacaoPendente] =
     useState<DeletionConfirmationRequest | null>(null);
 
@@ -383,6 +418,7 @@ export default function NovoEditalWizardClient({
     setOcupado(true);
     setCadastrandoOrgao(true);
     const procToken = beginGlobalProcessing("Cadastrando órgão contratante...");
+    let handedOffToTransition = false;
     try {
       const resp = await fetch("/api/gestao/proxy/editais/orgaos", {
         method: "POST",
@@ -405,11 +441,18 @@ export default function NovoEditalWizardClient({
       setOrgaoId(data.id);
       setMostrarNovoOrgao(false);
       setMsgSucesso(`Órgão contratante ${data.sigla} (${data.nome}) cadastrado e selecionado!`);
-      router.refresh();
+      orgaoTransitionEnteredRef.current = false;
+      pendingOrgaoRefreshTokenRef.current = procToken;
+      handedOffToTransition = true;
+      startOrgaoTransition(() => {
+        router.refresh();
+      });
     } finally {
-      endGlobalProcessing(procToken);
-      setOcupado(false);
-      setCadastrandoOrgao(false);
+      if (!handedOffToTransition) {
+        endGlobalProcessing(procToken);
+        setOcupado(false);
+        setCadastrandoOrgao(false);
+      }
     }
   }
 
@@ -642,11 +685,19 @@ export default function NovoEditalWizardClient({
       }
 
       const data = JSON.parse(rawText) as { codigo: string };
+      const targetUrl = `/gestao/editais?criado=${encodeURIComponent(data.codigo)}`;
       redirecting = true;
       setSaveState(CertameSaveProgressState.redirecting(data.codigo));
       setMsgSucesso(`Rascunho ${data.codigo} gravado com sucesso! Redirecionando para a lista...`);
 
-      router.push(`/gestao/editais?criado=${encodeURIComponent(data.codigo)}`);
+      RouteTransitionBus.beginTo(
+        targetUrl,
+        window.location.pathname,
+        window.location.search,
+        window.location.origin
+      );
+      endGlobalProcessing(saveProcToken);
+      router.push(targetUrl);
       router.refresh();
     } catch (err) {
       const isTimeout = err instanceof DOMException && err.name === "AbortError";

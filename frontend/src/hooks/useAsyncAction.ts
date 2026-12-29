@@ -7,6 +7,7 @@ import {
   AsyncOperationState,
   LONG_RUNNING_THRESHOLD_MS,
   MIN_PROCESSING_VISUAL_MS,
+  RouteTransitionBus,
 } from "@/domain/ui/AsyncFeedbackTracker";
 
 export interface RunAsyncActionOptions {
@@ -33,6 +34,7 @@ export function useAsyncAction() {
   const [opState, setOpState] = useState<AsyncOperationState>(() => AsyncOperationState.idle());
   const pendingKeyRef = useRef<{ key: string; label: string } | null>(null);
   const activeBusTokenRef = useRef<string | null>(null);
+  const transitionEnteredRef = useRef(false);
 
   function releaseBusToken() {
     if (activeBusTokenRef.current) {
@@ -48,13 +50,35 @@ export function useAsyncAction() {
     };
   }, []);
 
-  // Quando a transição RSC (`router.refresh` / `router.push`) conclui, libera a tela de processando
+  // Quando a transição RSC (`router.refresh` / `router.push`) inicia e conclui de fato, libera a tela de processando
   useEffect(() => {
-    if (!isPendingTransition && opState.phase === "REFRESHING_VIEW") {
+    if (opState.phase !== "REFRESHING_VIEW") {
+      transitionEnteredRef.current = false;
+      return;
+    }
+
+    if (isPendingTransition) {
+      transitionEnteredRef.current = true;
+      return;
+    }
+
+    if (transitionEnteredRef.current) {
+      transitionEnteredRef.current = false;
       pendingKeyRef.current = null;
       releaseBusToken();
       setOpState(AsyncOperationState.idle());
+      return;
     }
+
+    // Fallback seguro caso a transição conclua em 0 frames sem ativar isPendingTransition
+    const fallbackTimer = window.setTimeout(() => {
+      if (!transitionEnteredRef.current) {
+        pendingKeyRef.current = null;
+        releaseBusToken();
+        setOpState(AsyncOperationState.idle());
+      }
+    }, 600);
+    return () => window.clearTimeout(fallbackTimer);
   }, [isPendingTransition, opState.phase]);
 
   // Detector automático de operação demorada (> 2.5s) para exibir aviso tranquilizador ao usuário
@@ -73,6 +97,7 @@ export function useAsyncAction() {
     options: RunAsyncActionOptions = {}
   ): Promise<void> {
     releaseBusToken();
+    transitionEnteredRef.current = false;
     const busToken = AsyncActivityBus.begin(label);
     activeBusTokenRef.current = busToken;
     const startedAt = Date.now();
@@ -112,6 +137,14 @@ export function useAsyncAction() {
     }
 
     if (dynamicRedirect) {
+      if (typeof window !== "undefined") {
+        RouteTransitionBus.beginTo(
+          dynamicRedirect,
+          window.location.pathname,
+          window.location.search,
+          window.location.origin
+        );
+      }
       setOpState((prev) =>
         AsyncOperationState.refreshingView(actionKey, label, prev.isLongRunning)
       );

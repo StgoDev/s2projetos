@@ -454,3 +454,139 @@ def test_lgpd_consentimento_estatisticas_usuarios_e_performance_web_vitals():
     assert painel["performance_sistema"]["total_amostras"] == 4
     assert len(painel["performance_sistema"]["por_rota"]) == 3
     assert len(painel["recomendacoes_otimizacao"]) >= 2
+
+
+@pytest.mark.django_db
+def test_geolocalizacao_anonima_k_anonimato_afinidade_certame_e_priorizacao_uf():
+    from apps.marketing.models import MetricaGeograficaDiaria
+
+    client = Client()
+    token_mkt = _create_staff_token("geo.mkt", SystemRole.MARKETING_COMUNICACAO)
+
+    # 1. Sem cabeçalho X-S2-Geo-Allowed (ex.: visitante escolheu Apenas Essenciais),
+    # mesmo com cabeçalhos Cloudflare na requisição, NENHUMA métrica geográfica é gravada!
+    r_no_consent = client.post(
+        "/api/v1/marketing/trafego/evento",
+        data=json.dumps(
+            {
+                "tipo_evento": "VISITA_VITRINE",
+                "utm_source": "instagram",
+                "utm_campaign": "campanha_teste",
+                "slug_referencia": "home",
+            }
+        ),
+        content_type="application/json",
+        HTTP_CF_IPCOUNTRY="BR",
+        HTTP_CF_REGION_CODE="PI",
+        HTTP_CF_IPCITY="Parnaíba",
+    )
+    assert r_no_consent.status_code == 200
+    assert r_no_consent.json()["uf_detectada"] == ""
+    assert MetricaGeograficaDiaria.objects.count() == 0
+
+    # 2. Com consentimento LGPD ativo (X-S2-Geo-Allowed=1):
+    # - 6 acessos de Parnaíba/PI (>= 5: exibido individualmente)
+    # - 2 acessos de Cocal/PI (< 5: agrupado em "Demais localidades — PI" por k-anonimato!)
+    # - Tentativa de injetar IP bruto no nome da cidade é sanitizada para vazio!
+    for _ in range(6):
+        r_ok = client.post(
+            "/api/v1/marketing/trafego/evento",
+            data=json.dumps(
+                {
+                    "tipo_evento": "LEITURA_NOTICIA",
+                    "utm_source": "whatsapp",
+                    "utm_campaign": "aviso_buriti_2027",
+                    "slug_referencia": "aviso-oficial-processo-seletivo-buriti-dos-lopes-pi",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_S2_GEO_ALLOWED="1",
+            HTTP_X_S2_EDGE_COUNTRY="BR",
+            HTTP_X_S2_EDGE_UF="PI",
+            HTTP_X_S2_EDGE_CITY="Parnaíba",
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["uf_detectada"] == "PI"
+        assert r_ok.json()["macro_regiao"] == "NORDESTE"
+
+    for _ in range(2):
+        client.post(
+            "/api/v1/marketing/trafego/evento",
+            data=json.dumps(
+                {
+                    "tipo_evento": "VISITA_VITRINE",
+                    "utm_source": "instagram",
+                    "utm_campaign": "aviso_buriti_2027",
+                    "slug_referencia": "home",
+                }
+            ),
+            content_type="application/json",
+            HTTP_X_S2_GEO_ALLOWED="1",
+            HTTP_X_S2_EDGE_COUNTRY="BR",
+            HTTP_X_S2_EDGE_UF="Piauí",
+            HTTP_X_S2_EDGE_CITY="Cocal",
+        )
+
+    # Sanitização anti-PII: IP disfarçado em cabeçalho de cidade nunca entra no banco
+    client.post(
+        "/api/v1/marketing/trafego/evento",
+        data=json.dumps({"tipo_evento": "VISITA_VITRINE", "slug_referencia": "home"}),
+        content_type="application/json",
+        HTTP_X_S2_GEO_ALLOWED="1",
+        HTTP_X_S2_EDGE_UF="MA",
+        HTTP_X_S2_EDGE_CITY="200.150.10.25",
+    )
+    assert not MetricaGeograficaDiaria.objects.filter(
+        cidade_polo__icontains="200.150"
+    ).exists()
+
+    # 3. Verifica consolidação com k-anonimato e afinidade territorial em /gestao/marketing
+    r_pan = client.get(
+        "/api/v1/gestao/marketing/estatisticas-performance?dias=30",
+        HTTP_AUTHORIZATION=f"Bearer {token_mkt}",
+    )
+    assert r_pan.status_code == 200
+    geo = r_pan.json()["geolocalizacao"]
+    assert geo["uf_lider"] == "PI (Piauí)"
+    assert geo["ufs_alcancadas_count"] == 2
+    assert geo["uf_maior_interesse_certame"] == "PI (Piauí)"
+
+    labels_cidades = [c["cidade_label"] for c in geo["cidades_polo"]]
+    assert "Parnaíba / PI" in labels_cidades
+    assert any("Demais localidades — PI" in lbl for lbl in labels_cidades)
+    assert all("Cocal" not in lbl for lbl in labels_cidades)
+
+    # 4. Priorização regional opcional no .hero-banner por UF do visitante (?uf=MA)
+    client.post(
+        "/api/v1/gestao/marketing/publicacoes",
+        data=json.dumps(
+            {
+                "titulo": "Comunicado Oficial Processo Seletivo Araioses-MA",
+                "categoria": "COMUNICADO_OFICIAL",
+                "selo_editorial": "Comunicado MA",
+                "resumo_hero": "Informações preliminares do certame regional no Maranhão.",
+                "conteudo_completo": "Texto oficial completo da publicação regional do Maranhão.",
+                "posicao_vitrine": "HERO_DESTAQUE",
+                "ordem_prioridade": 50,
+                "visivel_externamente": True,
+            }
+        ),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {token_mkt}",
+    )
+    client.put(
+        "/api/v1/gestao/marketing/configuracao",
+        data=json.dumps(
+            {
+                "nome_fantasia": "S2 Projetos",
+                "hero_titulo_padrao": "Capacidade técnica e segurança jurídica para seleções.",
+                "banner_consentimento_ativo": True,
+                "priorizar_hero_por_uf_visitante": True,
+            }
+        ),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {token_mkt}",
+    )
+    vit_ma = client.get("/api/v1/marketing/vitrine?uf=MA").json()
+    assert vit_ma["uf_priorizada"] == "MA"
+    assert "Araioses-MA" in vit_ma["destaques_hero"][0]["titulo"]

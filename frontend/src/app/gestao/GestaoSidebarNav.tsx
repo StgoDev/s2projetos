@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import InlineSpinner from "@/components/InlineSpinner";
+import { RouteTransitionBus } from "@/domain/ui/AsyncFeedbackTracker";
 
 export interface SidebarNavGroup {
   groupLabel: string;
@@ -105,6 +106,18 @@ function renderModuleIcon(href: string): ReactNode {
   );
 }
 
+function SidebarLocationWatcher({ onSettled }: { onSettled: () => void }) {
+  const pathname = usePathname() || "/gestao";
+  const searchParams = useSearchParams();
+  const searchKey = searchParams?.toString() || "";
+
+  useEffect(() => {
+    onSettled();
+  }, [pathname, searchKey, onSettled]);
+
+  return null;
+}
+
 export default function GestaoSidebarNav({
   groups,
   collapsed = false,
@@ -112,10 +125,24 @@ export default function GestaoSidebarNav({
 }: GestaoSidebarNavProps) {
   const pathname = usePathname() || "/gestao";
   const [pendingHref, setPendingHref] = useState("");
+  const clearPendingHref = useCallback(() => {
+    setPendingHref("");
+  }, []);
+  const isRouteNavigating = useSyncExternalStore(
+    RouteTransitionBus.subscribe,
+    RouteTransitionBus.isNavigating,
+    RouteTransitionBus.getServerSnapshot
+  );
 
   useEffect(() => {
     setPendingHref("");
   }, [pathname]);
+
+  useEffect(() => {
+    if (!isRouteNavigating) {
+      setPendingHref("");
+    }
+  }, [isRouteNavigating]);
 
   const allHrefs = groups.flatMap((g) => g.items.map((it) => it.href));
   const matchingHrefs = allHrefs.filter(
@@ -125,6 +152,9 @@ export default function GestaoSidebarNav({
 
   return (
     <nav aria-label="Módulos administrativos autorizados">
+      <Suspense fallback={null}>
+        <SidebarLocationWatcher onSettled={clearPendingHref} />
+      </Suspense>
       {groups.map((group) => (
         <div key={group.groupLabel} className="gestao-menu-group">
           {!collapsed ? (
@@ -133,7 +163,7 @@ export default function GestaoSidebarNav({
           <ul className="gestao-menu-list">
             {group.items.map((item) => {
               const active = item.href === activeHref;
-              const isNavigatingHere = pendingHref === item.href && item.href !== pathname;
+              const isNavigatingHere = pendingHref === item.href;
               return (
                 <li key={item.href}>
                   <Link
@@ -143,7 +173,18 @@ export default function GestaoSidebarNav({
                     aria-current={active ? "page" : undefined}
                     aria-busy={isNavigatingHere}
                     onClick={() => {
-                      if (item.href !== pathname) {
+                      const currentRouteKey =
+                        typeof window !== "undefined"
+                          ? RouteTransitionBus.normalizeRouteKey(
+                              window.location.pathname,
+                              window.location.search
+                            )
+                          : pathname;
+                      const targetRouteKey = RouteTransitionBus.normalizeRouteKey(
+                        item.href,
+                        ""
+                      );
+                      if (targetRouteKey !== currentRouteKey) {
                         setPendingHref(item.href);
                       }
                       onNavigate?.();

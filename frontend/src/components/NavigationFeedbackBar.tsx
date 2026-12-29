@@ -1,17 +1,19 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   AsyncActivityBus,
   InternalLinkClassifier,
+  RouteTransitionBus,
 } from "@/domain/ui/AsyncFeedbackTracker";
 
 function NavigationFeedbackTrackerInner() {
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
   const searchKey = searchParams?.toString() || "";
-  const [navigating, setNavigating] = useState(false);
+  const latestLocationRef = useRef({ pathname, searchKey });
+  latestLocationRef.current = { pathname, searchKey };
 
   const activeAsyncActions = useSyncExternalStore(
     AsyncActivityBus.subscribe,
@@ -19,17 +21,17 @@ function NavigationFeedbackTrackerInner() {
     AsyncActivityBus.getServerSnapshot
   );
 
-  // Encerra imediatamente o indicador de rota assim que a nova rota/query termina de montar
-  useEffect(() => {
-    setNavigating(false);
-  }, [pathname, searchKey]);
+  const isRouteNavigating = useSyncExternalStore(
+    RouteTransitionBus.subscribe,
+    RouteTransitionBus.isNavigating,
+    RouteTransitionBus.getServerSnapshot
+  );
 
-  // Fallback de segurança para nunca manter o indicador de navegação preso caso uma rota seja abortada
+  // Sincroniza o término da transição de rota quando o novo segmento termina de montar
+  // (se houver loading.tsx ativo, o SuspenseActivityBeacon mantém activeAsyncActions > 0 até o fim do SSR)
   useEffect(() => {
-    if (!navigating) return;
-    const safetyTimer = window.setTimeout(() => setNavigating(false), 12_000);
-    return () => window.clearTimeout(safetyTimer);
-  }, [navigating]);
+    RouteTransitionBus.syncRenderedLocation(pathname, searchKey);
+  }, [pathname, searchKey]);
 
   useEffect(() => {
     function handleDocumentClick(e: MouseEvent) {
@@ -37,8 +39,9 @@ function NavigationFeedbackTrackerInner() {
       const anchor = targetEl?.closest("a");
       if (!anchor) return;
 
+      const rawHref = anchor.getAttribute("href");
       const shouldShow = InternalLinkClassifier.shouldTriggerRouteFeedback({
-        href: anchor.getAttribute("href"),
+        href: rawHref,
         target: anchor.getAttribute("target"),
         hasDownloadAttr: anchor.hasAttribute("download"),
         defaultPrevented: e.defaultPrevented,
@@ -53,15 +56,45 @@ function NavigationFeedbackTrackerInner() {
       });
 
       if (shouldShow) {
-        setNavigating(true);
+        RouteTransitionBus.beginTo(
+          rawHref,
+          window.location.pathname,
+          window.location.search,
+          window.location.origin
+        );
+      }
+    }
+
+    function handlePopState() {
+      const { pathname: renderedPath, searchKey: renderedSearch } =
+        latestLocationRef.current;
+      const browserKey = RouteTransitionBus.normalizeRouteKey(
+        window.location.pathname,
+        window.location.search
+      );
+      const renderedKey = RouteTransitionBus.normalizeRouteKey(
+        renderedPath,
+        renderedSearch
+      );
+      if (browserKey !== renderedKey) {
+        RouteTransitionBus.beginTo(
+          `${window.location.pathname}${window.location.search}`,
+          renderedPath,
+          renderedSearch,
+          window.location.origin
+        );
       }
     }
 
     document.addEventListener("click", handleDocumentClick, true);
-    return () => document.removeEventListener("click", handleDocumentClick, true);
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      document.removeEventListener("click", handleDocumentClick, true);
+      window.removeEventListener("popstate", handlePopState);
+    };
   }, []);
 
-  const isProcessing = navigating || activeAsyncActions > 0;
+  const isProcessing = isRouteNavigating || activeAsyncActions > 0;
 
   if (!isProcessing) {
     return null;

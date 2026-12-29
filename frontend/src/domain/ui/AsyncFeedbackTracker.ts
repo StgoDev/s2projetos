@@ -59,6 +59,123 @@ export class AsyncActivityBus {
   }
 }
 
+/**
+ * Barramento global observável (SOLID SRP) para rastrear transições de rota
+ * iniciadas por cliques em `<Link>`/`<a>`, redirecionamentos programáticos
+ * (`router.push` / `router.replace`) e histórico do navegador (`popstate`).
+ */
+export class RouteTransitionBus {
+  private static active = false;
+  private static originRouteKey = "";
+  private static targetRouteKey: string | null = null;
+  private static safetyTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly listeners = new Set<() => void>();
+
+  public static normalizeRouteKey(pathname: string, search: string): string {
+    const cleanPath =
+      pathname && pathname !== "/" ? pathname.replace(/\/+$/, "") : "/";
+    const rawSearch = (search || "").trim();
+    const cleanSearch = rawSearch
+      ? rawSearch.startsWith("?")
+        ? rawSearch
+        : `?${rawSearch}`
+      : "";
+    return `${cleanPath}${cleanSearch}`;
+  }
+
+  public static beginTo(
+    rawHref?: string | null,
+    currentPathname = "/",
+    currentSearch = "",
+    currentOrigin = "http://localhost:3000"
+  ): void {
+    const originKey = RouteTransitionBus.normalizeRouteKey(
+      currentPathname,
+      currentSearch
+    );
+    let resolvedTarget: string | null = null;
+
+    if (rawHref && rawHref.trim()) {
+      try {
+        const parsed = new URL(rawHref.trim(), currentOrigin);
+        resolvedTarget = RouteTransitionBus.normalizeRouteKey(
+          parsed.pathname,
+          parsed.search
+        );
+      } catch {
+        resolvedTarget = null;
+      }
+    }
+
+    if (resolvedTarget && resolvedTarget === originKey) {
+      return;
+    }
+
+    RouteTransitionBus.originRouteKey = originKey;
+    RouteTransitionBus.targetRouteKey = resolvedTarget;
+    RouteTransitionBus.active = true;
+    RouteTransitionBus.armSafetyTimeout();
+    RouteTransitionBus.emit();
+  }
+
+  public static syncRenderedLocation(pathname: string, search: string): void {
+    if (!RouteTransitionBus.active) return;
+    const renderedKey = RouteTransitionBus.normalizeRouteKey(pathname, search);
+
+    // Encerra assim que o App Router renderizar uma rota/query distinta da origem
+    // (cobre tanto chegada exata ao alvo quanto redirect server-side ex.: /gestao -> /gestao/login)
+    if (
+      renderedKey !== RouteTransitionBus.originRouteKey ||
+      (RouteTransitionBus.targetRouteKey !== null &&
+        renderedKey === RouteTransitionBus.targetRouteKey)
+    ) {
+      RouteTransitionBus.end();
+    }
+  }
+
+  public static end(): void {
+    if (RouteTransitionBus.safetyTimer !== null) {
+      clearTimeout(RouteTransitionBus.safetyTimer);
+      RouteTransitionBus.safetyTimer = null;
+    }
+    if (!RouteTransitionBus.active) return;
+    RouteTransitionBus.active = false;
+    RouteTransitionBus.originRouteKey = "";
+    RouteTransitionBus.targetRouteKey = null;
+    RouteTransitionBus.emit();
+  }
+
+  public static isNavigating(): boolean {
+    return RouteTransitionBus.active;
+  }
+
+  public static getServerSnapshot(): boolean {
+    return false;
+  }
+
+  public static subscribe(listener: () => void): () => void {
+    RouteTransitionBus.listeners.add(listener);
+    return () => {
+      RouteTransitionBus.listeners.delete(listener);
+    };
+  }
+
+  private static armSafetyTimeout(): void {
+    if (RouteTransitionBus.safetyTimer !== null) {
+      clearTimeout(RouteTransitionBus.safetyTimer);
+    }
+    RouteTransitionBus.safetyTimer = setTimeout(() => {
+      RouteTransitionBus.end();
+    }, 12_000);
+  }
+
+  private static emit(): void {
+    for (const listener of RouteTransitionBus.listeners) {
+      listener();
+    }
+  }
+}
+
 export class AsyncOperationState {
   public readonly phase: AsyncOperationPhase;
   public readonly actionKey: string;

@@ -1,4 +1,5 @@
 import InlineSpinner from "./InlineSpinner";
+import SuspenseActivityBeacon from "./SuspenseActivityBeacon";
 
 interface PageLoadingStateProps {
   eyebrow: string;
@@ -20,6 +21,7 @@ export default function PageLoadingState({
 }: PageLoadingStateProps) {
   return (
     <div role="status" aria-live="polite" aria-busy="true">
+      <SuspenseActivityBeacon label={title} />
       <div className="card page-loading-box">
         <span className="section-eyebrow">{eyebrow}</span>
         <div className="page-loading-header">

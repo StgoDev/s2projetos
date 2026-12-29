@@ -15,11 +15,19 @@ from django.utils import timezone
 from apps.core_audit.models import AuditLogEntry
 from apps.core_audit.services import format_datetime_brt
 from apps.editais.models import Certame, CertameStatus
+from apps.marketing.geolocation import (
+    MACRO_REGIAO_LABELS,
+    MIN_CITY_K_ANONYMITY,
+    UF_NAMES,
+    GeoLocationResolver,
+    normalize_brazilian_uf,
+)
 from apps.marketing.models import (
     CategoriaPublicacaoMarketing,
     ConfiguracaoInstitucionalMarketing,
     FaixaHorariaBrt,
     MetricaConsentimentoDiaria,
+    MetricaGeograficaDiaria,
     MetricaPerfilAcessoDiaria,
     MetricaPerformanceRotaDiaria,
     MetricaTrafegoDiaria,
@@ -175,13 +183,31 @@ class MarketingVitrineService:
             "linkedin_partner_id": cfg.linkedin_partner_id,
             "clarity_project_id": cfg.clarity_project_id,
             "banner_consentimento_ativo": cfg.banner_consentimento_ativo,
+            "priorizar_hero_por_uf_visitante": cfg.priorizar_hero_por_uf_visitante,
             "possui_tags_ativas": cfg.possui_tags_externas_configuradas,
         }
 
+    @staticmethod
+    def _extract_pub_uf(pub: PublicacaoMarketing) -> str:
+        if pub.certame_id and pub.certame.orgao_id:
+            return normalize_brazilian_uf(pub.certame.orgao.uf)
+        return GeoLocationResolver.infer_territorial_uf_from_slug(pub.slug)
+
     @classmethod
-    def obter_vitrine(cls, *, modo_preview_staff: bool = False) -> dict:
+    def obter_vitrine(
+        cls,
+        *,
+        modo_preview_staff: bool = False,
+        uf_visitante: str = "",
+    ) -> dict:
         cfg = ConfiguracaoInstitucionalMarketing.obter_vigente()
         now = timezone.now()
+        uf_alvo = normalize_brazilian_uf(uf_visitante)
+        aplicar_geo_uf = bool(
+            not modo_preview_staff
+            and cfg.priorizar_hero_por_uf_visitante
+            and uf_alvo in UF_NAMES
+        )
 
         if modo_preview_staff:
             all_pubs = list(
@@ -191,6 +217,11 @@ class MarketingVitrineService:
             )
         else:
             all_pubs = list(cls.build_public_active_queryset(now)[:20])
+
+        if aplicar_geo_uf:
+            all_pubs.sort(
+                key=lambda p: (0 if cls._extract_pub_uf(p) == uf_alvo else 1)
+            )
 
         destaques_explicitos = [
             cls.serialize_publicacao(p, now)
@@ -216,6 +247,7 @@ class MarketingVitrineService:
 
         return {
             "modo_preview": modo_preview_staff,
+            "uf_priorizada": uf_alvo if aplicar_geo_uf else "",
             "institucional": cls.serialize_configuracao(cfg),
             "ferramentas_trafego": cls.serialize_ferramentas_trafego(cfg),
             "destaques_hero": destaques,
@@ -319,6 +351,10 @@ class MarketingAdminService:
         locked.clarity_project_id = clarity_id
         if "banner_consentimento_ativo" in dados:
             locked.banner_consentimento_ativo = bool(dados["banner_consentimento_ativo"])
+        if "priorizar_hero_por_uf_visitante" in dados:
+            locked.priorizar_hero_por_uf_visitante = bool(
+                dados["priorizar_hero_por_uf_visitante"]
+            )
         locked.atualizado_por_id = actor_id
         locked.save()
 
@@ -334,6 +370,7 @@ class MarketingAdminService:
                 "ga4_ativo": bool(locked.ga4_measurement_id),
                 "meta_pixel_ativo": bool(locked.meta_pixel_id),
                 "banner_consentimento_ativo": locked.banner_consentimento_ativo,
+                "priorizar_hero_por_uf_visitante": locked.priorizar_hero_por_uf_visitante,
             },
         )
         return locked
@@ -739,11 +776,13 @@ class PerformanceInsightEngine:
         funil = MarketingAdminService.consolidar_trafego_ultimos_dias(janela)
         perfil = cls._consolidar_perfil_usuarios(inicio, funil)
         perf = cls._consolidar_performance_rotas(inicio)
+        geo = cls._consolidar_geolocalizacao(inicio)
         recomendacoes = cls._gerar_recomendacoes(
             consent=consent_info,
             perfil=perfil,
             perf=perf,
             funil=funil,
+            geo=geo,
         )
 
         return {
@@ -751,6 +790,7 @@ class PerformanceInsightEngine:
             "consentimento_lgpd": consent_info,
             "perfil_usuarios": perfil,
             "performance_sistema": perf,
+            "geolocalizacao": geo,
             "funil_jornada": funil,
             "recomendacoes_otimizacao": recomendacoes,
         }
@@ -968,12 +1008,168 @@ class PerformanceInsightEngine:
         }
 
     @staticmethod
+    def _consolidar_geolocalizacao(inicio) -> dict:
+        qs = MetricaGeograficaDiaria.objects.filter(data_brt__gte=inicio)
+        total_eventos = int(qs.aggregate(t=Sum("contagem"))["t"] or 0)
+
+        # 1. Ranking por Estado (UF de conexão)
+        uf_rows = list(
+            qs.values("uf_origem", "macro_regiao")
+            .annotate(
+                acessos=Sum("contagem"),
+                leituras_editais=Sum(
+                    "contagem",
+                    filter=Q(tipo_evento=TipoEventoTrafego.LEITURA_EDITAL),
+                ),
+            )
+            .order_by("-acessos")
+        )
+
+        por_uf_origem = []
+        ufs_br_vistas: set[str] = set()
+        uf_lider = "Sem UF identificada"
+        macro_lider = "Sem dados no período"
+
+        for r in uf_rows:
+            uf_code = r["uf_origem"]
+            qtd = int(r["acessos"] or 0)
+            if qtd <= 0:
+                continue
+            pct = round((qtd / total_eventos) * 100, 1) if total_eventos > 0 else 0.0
+            uf_nome = (
+                UF_NAMES.get(uf_code)
+                or ("Exterior" if uf_code == "EXTERIOR" else "Origem não identificada")
+            )
+            macro_lbl = MACRO_REGIAO_LABELS.get(r["macro_regiao"], "Origem não identificada")
+
+            if uf_code in UF_NAMES:
+                ufs_br_vistas.add(uf_code)
+                if uf_lider == "Sem UF identificada":
+                    uf_lider = f"{uf_code} ({uf_nome})"
+                    macro_lider = macro_lbl
+
+            por_uf_origem.append(
+                {
+                    "uf": uf_code,
+                    "uf_nome": uf_nome,
+                    "macro_regiao_label": macro_lbl,
+                    "acessos": qtd,
+                    "leituras_editais": int(r["leituras_editais"] or 0),
+                    "percentual": pct,
+                }
+            )
+
+        # 2. Municípios-Polo com proteção estrita de k-Anonimato (k >= 5)
+        city_rows = list(
+            qs.exclude(cidade_polo="")
+            .exclude(uf_origem__in=["NAO_IDENTIFICADA", "EXTERIOR"])
+            .values("uf_origem", "cidade_polo")
+            .annotate(acessos=Sum("contagem"))
+            .order_by("-acessos")
+        )
+        cidades_polo = []
+        agrupados_por_uf: dict[str, int] = {}
+        total_com_cidade = sum(int(r["acessos"] or 0) for r in city_rows)
+
+        for r in city_rows:
+            uf_c = r["uf_origem"]
+            qtd_c = int(r["acessos"] or 0)
+            if qtd_c >= MIN_CITY_K_ANONYMITY:
+                cidades_polo.append(
+                    {
+                        "uf": uf_c,
+                        "cidade_label": f"{r['cidade_polo']} / {uf_c}",
+                        "acessos": qtd_c,
+                        "percentual": (
+                            round((qtd_c / total_com_cidade) * 100, 1)
+                            if total_com_cidade > 0
+                            else 0.0
+                        ),
+                        "agrupado_k_anonimato": False,
+                    }
+                )
+            elif qtd_c > 0:
+                agrupados_por_uf[uf_c] = agrupados_por_uf.get(uf_c, 0) + qtd_c
+
+        for uf_c, soma_pequenas in sorted(
+            agrupados_por_uf.items(), key=lambda x: x[1], reverse=True
+        ):
+            cidades_polo.append(
+                {
+                    "uf": uf_c,
+                    "cidade_label": f"Demais localidades — {uf_c} (k-anonimato < 5)",
+                    "acessos": soma_pequenas,
+                    "percentual": (
+                        round((soma_pequenas / total_com_cidade) * 100, 1)
+                        if total_com_cidade > 0
+                        else 0.0
+                    ),
+                    "agrupado_k_anonimato": True,
+                }
+            )
+
+        # 3. Afinidade Territorial Real (UF do Edital/Notícia consultado — imune ao CGNAT 4G)
+        aff_rows = list(
+            qs.exclude(uf_interesse_certame="")
+            .values("uf_interesse_certame")
+            .annotate(interacoes=Sum("contagem"))
+            .order_by("-interacoes")
+        )
+        tot_aff = sum(int(r["interacoes"] or 0) for r in aff_rows)
+        afinidade_ufs = []
+        uf_maior_interesse = "—"
+        for idx, r in enumerate(aff_rows):
+            uf_i = r["uf_interesse_certame"]
+            qtd_i = int(r["interacoes"] or 0)
+            if idx == 0 and uf_i in UF_NAMES:
+                uf_maior_interesse = f"{uf_i} ({UF_NAMES[uf_i]})"
+            afinidade_ufs.append(
+                {
+                    "uf": uf_i,
+                    "uf_nome": UF_NAMES.get(uf_i, uf_i),
+                    "interacoes": qtd_i,
+                    "percentual": round((qtd_i / tot_aff) * 100, 1) if tot_aff > 0 else 0.0,
+                }
+            )
+
+        # 4. Cruzamento UF × Campanha UTM / Canal para Mídia Paga
+        camp_uf_rows = list(
+            qs.exclude(uf_origem="NAO_IDENTIFICADA")
+            .values("uf_origem", "utm_campaign", "utm_source")
+            .annotate(interacoes=Sum("contagem"))
+            .order_by("-interacoes")[:15]
+        )
+        campanhas_por_uf = [
+            {
+                "uf": r["uf_origem"],
+                "utm_campaign": r["utm_campaign"],
+                "utm_source": r["utm_source"],
+                "interacoes": int(r["interacoes"] or 0),
+            }
+            for r in camp_uf_rows
+        ]
+
+        return {
+            "k_anonimato_minimo": MIN_CITY_K_ANONYMITY,
+            "total_eventos_geograficos": total_eventos,
+            "ufs_alcancadas_count": len(ufs_br_vistas),
+            "uf_lider": uf_lider,
+            "macro_regiao_lider": macro_lider,
+            "uf_maior_interesse_certame": uf_maior_interesse,
+            "por_uf_origem": por_uf_origem[:15],
+            "cidades_polo": cidades_polo[:15],
+            "afinidade_por_uf_certame": afinidade_ufs[:12],
+            "campanhas_por_uf": campanhas_por_uf,
+        }
+
+    @staticmethod
     def _gerar_recomendacoes(
         *,
         consent: dict,
         perfil: dict,
         perf: dict,
         funil: dict,
+        geo: dict,
     ) -> list[dict]:
         recs: list[dict] = []
 
@@ -1077,6 +1273,29 @@ class PerformanceInsightEngine:
                     "acao_recomendada": (
                         "Destaque uma campanha com botão direto para o edital aberto e divulgue "
                         "links rastreados (UTM) de WhatsApp e Instagram."
+                    ),
+                }
+            )
+
+        # 5. Direcionamento Regional de Campanhas (Geolocalização UF / Polos)
+        if geo["uf_lider"] != "Sem UF identificada":
+            polo_top = (
+                geo["cidades_polo"][0]["cidade_label"]
+                if geo["cidades_polo"] and not geo["cidades_polo"][0]["agrupado_k_anonimato"]
+                else geo["uf_lider"]
+            )
+            recs.append(
+                {
+                    "prioridade": "ESTRATEGICA",
+                    "area": "Geolocalização & Direcionamento de Campanhas",
+                    "titulo": (
+                        f"Audiência regional liderada por {geo['uf_lider']} "
+                        f"(polo destaque: {polo_top})"
+                    ),
+                    "acao_recomendada": (
+                        "Concentre conjuntos de anúncios (Meta Ads / Google Ads) e links UTM "
+                        "de WhatsApp no polo líder e municípios vizinhos para reduzir o custo "
+                        "por candidato inscrito."
                     ),
                 }
             )

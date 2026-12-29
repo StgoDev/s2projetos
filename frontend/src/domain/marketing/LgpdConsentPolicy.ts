@@ -11,7 +11,13 @@
 
 export const CONSENT_COOKIE_NAME = "s2_lgpd_consent";
 export const UTM_COOKIE_NAME = "s2_utm_attr";
+export const GEO_CONTEXT_COOKIE_NAME = "s2_geo_ctx";
 export const OPEN_PRIVACY_PREFS_EVENT = "s2:open-lgpd-preferences";
+
+export interface GeoRegionalContextCookie {
+  readonly uf: string;
+  readonly macro_regiao: string;
+}
 
 export type LgpdDecisionVerb =
   | "ACEITE_COMPLETO"
@@ -49,6 +55,83 @@ export function writeFirstPartyCookie(
   if (typeof document === "undefined") return;
   const maxAge = maxAgeDays * 24 * 60 * 60;
   document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax`;
+}
+
+export function expireFirstPartyCookie(name: string): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
+export function parseConsentCookieRaw(raw: string | undefined): LgpdConsentSnapshot {
+  if (!raw) {
+    return LgpdConsentPolicy.undecidedDefault();
+  }
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+
+  if (decoded === "granted") {
+    return {
+      version: "v2",
+      decided: true,
+      essential: true,
+      performance_stats: true,
+      marketing_public: true,
+      updated_at_iso: "",
+    };
+  }
+  if (decoded === "essential") {
+    return {
+      version: "v2",
+      decided: true,
+      essential: true,
+      performance_stats: false,
+      marketing_public: false,
+      updated_at_iso: "",
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(decoded) as Partial<LgpdConsentSnapshot>;
+    if (typeof parsed === "object" && parsed !== null && parsed.decided === true) {
+      return {
+        version: "v2",
+        decided: true,
+        essential: true,
+        performance_stats: Boolean(parsed.performance_stats),
+        marketing_public: Boolean(parsed.marketing_public),
+        updated_at_iso: typeof parsed.updated_at_iso === "string" ? parsed.updated_at_iso : "",
+      };
+    }
+  } catch {
+    // Cookie malformado
+  }
+
+  return LgpdConsentPolicy.undecidedDefault();
+}
+
+export function parseGeoContextCookieRaw(
+  raw: string | undefined
+): GeoRegionalContextCookie {
+  if (!raw) return { uf: "", macro_regiao: "" };
+  try {
+    const decoded = decodeURIComponent(raw);
+    const parsed = JSON.parse(decoded) as Partial<GeoRegionalContextCookie>;
+    const uf = typeof parsed.uf === "string" ? parsed.uf.trim().toUpperCase() : "";
+    const macro =
+      typeof parsed.macro_regiao === "string"
+        ? parsed.macro_regiao.trim().toUpperCase()
+        : "";
+    if (/^[A-Z]{2}$/.test(uf)) {
+      return { uf, macro_regiao: macro };
+    }
+  } catch {
+    // Ignora cookie inválido
+  }
+  return { uf: "", macro_regiao: "" };
 }
 
 export class LgpdConsentPolicy {
@@ -101,49 +184,7 @@ export class LgpdConsentPolicy {
 
   static readFromCookie(): LgpdConsentSnapshot {
     const raw = readFirstPartyCookie(CONSENT_COOKIE_NAME);
-    if (!raw) {
-      return LgpdConsentPolicy.undecidedDefault();
-    }
-
-    // Compatibilidade com valores anteriores ("granted" | "essential")
-    if (raw === "granted") {
-      return {
-        version: "v2",
-        decided: true,
-        essential: true,
-        performance_stats: true,
-        marketing_public: true,
-        updated_at_iso: "",
-      };
-    }
-    if (raw === "essential") {
-      return {
-        version: "v2",
-        decided: true,
-        essential: true,
-        performance_stats: false,
-        marketing_public: false,
-        updated_at_iso: "",
-      };
-    }
-
-    try {
-      const parsed = JSON.parse(raw) as Partial<LgpdConsentSnapshot>;
-      if (typeof parsed === "object" && parsed !== null && parsed.decided === true) {
-        return {
-          version: "v2",
-          decided: true,
-          essential: true,
-          performance_stats: Boolean(parsed.performance_stats),
-          marketing_public: Boolean(parsed.marketing_public),
-          updated_at_iso: typeof parsed.updated_at_iso === "string" ? parsed.updated_at_iso : "",
-        };
-      }
-    } catch {
-      // Cookie inválido volta para não decidido
-    }
-
-    return LgpdConsentPolicy.undecidedDefault();
+    return parseConsentCookieRaw(raw);
   }
 
   static persistToCookie(snapshot: LgpdConsentSnapshot): void {
@@ -156,6 +197,13 @@ export class LgpdConsentPolicy {
       updated_at_iso: snapshot.updated_at_iso || new Date().toISOString(),
     });
     writeFirstPartyCookie(CONSENT_COOKIE_NAME, payload, 180);
+
+    // Se o usuário revogar marketing público ou escolher Apenas Essenciais,
+    // apaga imediatamente os cookies opcionais de contexto regional e atribuição UTM.
+    if (!snapshot.marketing_public) {
+      expireFirstPartyCookie(GEO_CONTEXT_COOKIE_NAME);
+      expireFirstPartyCookie(UTM_COOKIE_NAME);
+    }
   }
 
   static classifyDecisionVerb(

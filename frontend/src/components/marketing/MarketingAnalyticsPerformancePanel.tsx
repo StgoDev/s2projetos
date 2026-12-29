@@ -8,6 +8,7 @@ import ResponsiveTable from "@/components/ResponsiveTable";
 import type {
   MarketingEstatisticasPerformancePanelData,
   MarketingFerramentasTrafego,
+  MarketingGeolocationSummary,
   MarketingOptimizationRecommendation,
   MarketingTrafficSummary,
 } from "@/domain/marketing/MarketingTypes";
@@ -16,6 +17,7 @@ export type AnalyticsSubTabKey =
   | "DIAGNOSTICO_LGPD"
   | "VELOCIDADE_WEB_VITALS"
   | "PERFIL_HORARIOS"
+  | "GEOLOCALIZACAO_POLOS"
   | "FUNIL_UTM"
   | "CONFIG_LGPD_TAGS";
 
@@ -101,10 +103,29 @@ function labelDispositivo(raw: string): string {
   return "Computador";
 }
 
+const DEFAULT_GEO_SUMMARY: MarketingGeolocationSummary = {
+  k_anonimato_minimo: 5,
+  total_eventos_geograficos: 0,
+  ufs_alcancadas_count: 0,
+  uf_lider: "Sem UF identificada",
+  macro_regiao_lider: "Sem dados no período",
+  uf_maior_interesse_certame: "—",
+  por_uf_origem: [],
+  cidades_polo: [],
+  afinidade_por_uf_certame: [],
+  campanhas_por_uf: [],
+};
+
 function resolveShortcutForRecommendation(
   rec: MarketingOptimizationRecommendation
 ): { targetTab: AnalyticsSubTabKey; buttonLabel: string } | null {
   const areaLower = (rec.area || "").toLowerCase();
+  if (areaLower.includes("geolocalização") || areaLower.includes("direcionamento")) {
+    return {
+      targetTab: "GEOLOCALIZACAO_POLOS",
+      buttonLabel: "Abrir Geolocalização & Polos →",
+    };
+  }
   if (areaLower.includes("velocidade") || areaLower.includes("vitals")) {
     return {
       targetTab: "VELOCIDADE_WEB_VITALS",
@@ -155,6 +176,7 @@ export default function MarketingAnalyticsPerformancePanel({
     funil_jornada: funil,
     recomendacoes_otimizacao: recomendacoes,
   } = panel;
+  const geo = panel.geolocalizacao || DEFAULT_GEO_SUMMARY;
 
   const subTabs: ReadonlyArray<SubTabDescriptor> = [
     {
@@ -182,13 +204,21 @@ export default function MarketingAnalyticsPerformancePanel({
           : "Dispositivos, Redes & Turnos BRT",
     },
     {
+      key: "GEOLOCALIZACAO_POLOS",
+      title: "4. Geolocalização & Polos",
+      kpiSummary:
+        geo.ufs_alcancadas_count > 0
+          ? `Líder: ${geo.uf_lider} • ${geo.ufs_alcancadas_count} UF(s)`
+          : "Estados (UF), Cidades & Região",
+    },
+    {
       key: "FUNIL_UTM",
-      title: "4. Funil & Campanhas UTM",
+      title: "5. Funil & Campanhas UTM",
       kpiSummary: `${funil.visitas_vitrine} visitas • ${funil.leituras_editais} editais`,
     },
     {
       key: "CONFIG_LGPD_TAGS",
-      title: "5. Configurar LGPD & Tags",
+      title: "6. Configurar LGPD & Tags",
       kpiSummary: ferramentas.banner_consentimento_ativo
         ? "● Aviso LGPD Ativo"
         : "⊘ Aviso LGPD Oculto",
@@ -223,8 +253,8 @@ export default function MarketingAnalyticsPerformancePanel({
               Preferências LGPD, Perfil de Usuários &amp; Performance do Sistema
             </h2>
             <p className="form-hint" style={{ margin: "0.2rem 0 0" }}>
-              Navegue pelas 5 dimensões abaixo para analisar adesão LGPD, velocidade real das
-              páginas, perfil de acesso dos candidatos, campanhas UTM e configurações.
+              Navegue pelas 6 dimensões abaixo para analisar adesão LGPD, velocidade real, perfil
+              de acesso, geolocalização regional para campanhas, funil UTM e configurações.
             </p>
           </div>
 
@@ -675,7 +705,227 @@ export default function MarketingAnalyticsPerformancePanel({
         </div>
       ) : null}
 
-      {/* SUB-ABA 4: Funil da Jornada Pública & Campanhas UTM */}
+      {/* SUB-ABA 4: Geolocalização Anônima & Polos para Direcionamento de Campanhas */}
+      {activeSubTab === "GEOLOCALIZACAO_POLOS" ? (
+        <div
+          id="analytics-panel-GEOLOCALIZACAO_POLOS"
+          role="tabpanel"
+          aria-labelledby="analytics-tab-GEOLOCALIZACAO_POLOS"
+          className="card"
+          style={{ marginBottom: 0 }}
+        >
+          <div className="edital-card-header" style={{ marginBottom: "0.85rem" }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1.08rem", color: "var(--navy-900)" }}>
+                Geolocalização Regional &amp; Polos para Direcionamento de Campanhas (Últimos{" "}
+                {janelaDias} Dias)
+              </h3>
+              <p className="form-hint" style={{ margin: "0.18rem 0 0" }}>
+                Resolução passiva em memória RAM (zero armazenamento de IP bruto e agrupamento{" "}
+                <em>k-anonimato &gt;= {geo.k_anonimato_minimo}</em>) combinada à afinidade
+                territorial dos editais consultados.
+              </p>
+            </div>
+            <span className="badge-status">LGPD • Zero IP Armazenado</span>
+          </div>
+
+          <div className="kpi-grid" style={{ marginBottom: "1.15rem" }}>
+            <div className="kpi-card">
+              <span className="kpi-value" style={{ fontSize: "1.2rem" }}>
+                {geo.uf_lider}
+              </span>
+              <span className="kpi-label">Estado (UF) Líder de Origem</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-value" style={{ fontSize: "1.2rem" }}>
+                {geo.macro_regiao_lider}
+              </span>
+              <span className="kpi-label">Macro-Região Predominante</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-value">{geo.ufs_alcancadas_count}</span>
+              <span className="kpi-label">Estados (UFs) Alcançados</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-value" style={{ fontSize: "1.2rem" }}>
+                {geo.uf_maior_interesse_certame}
+              </span>
+              <span className="kpi-label">UF de Maior Interesse em Editais</span>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))",
+              gap: "1rem",
+              marginBottom: "1.1rem",
+            }}
+          >
+            {/* Estados de Origem */}
+            <div>
+              <h4 style={{ marginTop: 0, fontSize: "0.96rem", color: "var(--navy-900)" }}>
+                Distribuição por Estado (UF de Conexão)
+              </h4>
+              {geo.por_uf_origem.length === 0 ? (
+                <p className="form-hint">
+                  Nenhuma interação geográfica consolidada no período selecionado.
+                </p>
+              ) : (
+                <ResponsiveTable ariaLabel="Acessos por Estado UF">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Estado (UF)</th>
+                        <th scope="col">Leituras Editais</th>
+                        <th scope="col">Interações (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {geo.por_uf_origem.map((row) => (
+                        <tr key={row.uf}>
+                          <td>
+                            <strong>
+                              {row.uf in { EXTERIOR: 1, NAO_IDENTIFICADA: 1 }
+                                ? row.uf_nome
+                                : `${row.uf} — ${row.uf_nome}`}
+                            </strong>
+                            <div className="form-hint">{row.macro_regiao_label}</div>
+                          </td>
+                          <td>{row.leituras_editais}</td>
+                          <td>
+                            {row.acessos} ({row.percentual}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ResponsiveTable>
+              )}
+            </div>
+
+            {/* Municípios-Polo com proteção k-anonimato */}
+            <div>
+              <h4 style={{ marginTop: 0, fontSize: "0.96rem", color: "var(--navy-900)" }}>
+                Municípios-Polo Identificados (Proteção k-Anonimato &gt;= {geo.k_anonimato_minimo})
+              </h4>
+              {geo.cidades_polo.length === 0 ? (
+                <p className="form-hint">
+                  Sem municípios-polo identificados no período (requer cabeçalho de borda CDN ou
+                  base offline <code>.mmdb</code> sob consentimento LGPD).
+                </p>
+              ) : (
+                <ResponsiveTable ariaLabel="Municípios-polo para direcionamento de campanhas">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Município / Polo</th>
+                        <th scope="col">Interações (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {geo.cidades_polo.map((c, idx) => (
+                        <tr key={`${c.cidade_label}-${idx}`}>
+                          <td>
+                            <strong>{c.cidade_label}</strong>
+                          </td>
+                          <td>
+                            {c.acessos} ({c.percentual}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ResponsiveTable>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))",
+              gap: "1rem",
+            }}
+          >
+            {/* Afinidade Territorial do Edital (Imune ao CGNAT 4G) */}
+            <div>
+              <h4 style={{ marginTop: 0, fontSize: "0.96rem", color: "var(--navy-900)" }}>
+                Interesse Real por UF do Certame Consultado (Imune ao 4G CGNAT)
+              </h4>
+              {geo.afinidade_por_uf_certame.length === 0 ? (
+                <p className="form-hint">
+                  Nenhuma consulta a edital ou comunicado vinculado a UF neste período.
+                </p>
+              ) : (
+                <ResponsiveTable ariaLabel="Interesse territorial por UF do edital">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">UF do Edital / Órgão</th>
+                        <th scope="col">Interesse (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {geo.afinidade_por_uf_certame.map((af) => (
+                        <tr key={af.uf}>
+                          <td>
+                            <strong>
+                              {af.uf} — {af.uf_nome}
+                            </strong>
+                          </td>
+                          <td>
+                            {af.interacoes} ({af.percentual}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ResponsiveTable>
+              )}
+            </div>
+
+            {/* Cruzamento UF x Campanha UTM */}
+            <div>
+              <h4 style={{ marginTop: 0, fontSize: "0.96rem", color: "var(--navy-900)" }}>
+                Desempenho de Campanhas UTM por Estado (UF × Canal)
+              </h4>
+              {geo.campanhas_por_uf.length === 0 ? (
+                <p className="form-hint">
+                  Nenhum cruzamento regional de campanha UTM contabilizado ainda.
+                </p>
+              ) : (
+                <ResponsiveTable ariaLabel="Cruzamento de campanhas UTM por estado">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">UF</th>
+                        <th scope="col">Campanha / Canal</th>
+                        <th scope="col">Interações</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {geo.campanhas_por_uf.map((cp, idx) => (
+                        <tr key={`${cp.uf}-${cp.utm_campaign}-${idx}`}>
+                          <td>
+                            <strong>{cp.uf}</strong>
+                          </td>
+                          <td>
+                            <code>{cp.utm_campaign}</code> ({cp.utm_source})
+                          </td>
+                          <td>{cp.interacoes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ResponsiveTable>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* SUB-ABA 5: Funil da Jornada Pública & Campanhas UTM */}
       {activeSubTab === "FUNIL_UTM" ? (
         <div
           id="analytics-panel-FUNIL_UTM"
@@ -838,6 +1088,34 @@ export default function MarketingAnalyticsPerformancePanel({
                   (LGPD) nas páginas públicas
                 </span>
               </label>
+
+              <div style={{ marginTop: "0.55rem" }}>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.55rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(ferramentas.priorizar_hero_por_uf_visitante)}
+                    disabled={!canEdit || isBusy}
+                    onChange={(e) =>
+                      onChangeFerramentas((p) => ({
+                        ...p,
+                        priorizar_hero_por_uf_visitante: e.target.checked,
+                      }))
+                    }
+                  />
+                  <span>
+                    Priorizar automaticamente no <code>.hero-banner</code> campanhas e notícias do
+                    Estado (<code>UF</code>) do visitante quando identificado sob consentimento LGPD
+                  </span>
+                </label>
+              </div>
             </div>
 
             <div className="form-field col-4">

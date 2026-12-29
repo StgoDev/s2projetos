@@ -10,3 +10,4 @@ redis>=6.1.0,<7.0
 cryptography>=44.0,<45.0
 pypdf>=5.1,<6.0
 gunicorn>=23.0,<24.0
+maxminddb>=2.6,<3.0

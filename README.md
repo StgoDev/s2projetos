@@ -13,7 +13,11 @@ Ambiente local reprodutível com **Docker**, fundação **Django + Next.js** e g
 | `mailpit` | Mailpit | `s2_data_net`, `s2_edge_net` | `1025` (SMTP) / `8025` (UI) | Captura local de e-mails transacionais e convocações |
 | `backend` | Python 3.12 + Django 5 + Ninja/DRF | `s2_data_net`, `s2_edge_net` | `8000` | API REST, RBAC/SoD, auditoria encadeada e healthcheck |
 | `worker` | Celery Worker (não-root) | `s2_data_net` | — | Processamento assíncrono idempotente |
-| `frontend` | Next.js 15 (TypeScript, App Router) | `s2_edge_net` | `3000` | Portal SSR/SEO de editais (WCAG/e-MAG) e áreas autenticadas |
+| `frontend` | Next.js 15 (TypeScript, App Router) | `s2_edge_net` | `3000` | Portal SSR/SEO de editais (WCAG/e-MAG), Área do Candidato e Painel Administrativo Next.js + API Python Headless (`/gestao`) |
+
+## Painel Administrativo Next.js + API Python Headless (`/gestao`)
+
+Toda a gestão operacional da plataforma funciona em arquitetura **Painel Administrativo Next.js + API Python Headless** (independente do Django Admin tradicional), com sessão isolada via cookie `HttpOnly` (`SameSite=Strict`) mediada por rotas BFF do Next.js, controle de alçada RBAC com Segregação de Funções (SoD) e trilha de auditoria imutável `HMAC-SHA256` (`AuditLogEntry`).
 
 ## Subida Rápida do Zero
 

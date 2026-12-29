@@ -233,15 +233,26 @@ test("Central de Preferências de Privacidade e Cookies (LGPD), Web Vitals e Pai
   assert.match(orchSrc, /<LgpdConsentCenter/);
   assert.match(orchSrc, /<PublicMarketingScriptsGate/);
 
-  // 3. Coletor Web Vitals (TTFB/LCP) restrito às rotas públicas e integrado ao painel de gestão com 5 sub-abas analíticas
+  // 3. Coletor Web Vitals (TTFB/LCP) restrito às rotas públicas e integrado ao painel de gestão com 6 sub-abas analíticas (incluindo Geolocalização & Polos)
+  const geoBffPath = path.join(srcRoot, "lib/marketing-geo-bff.ts");
+  assert.ok(fs.existsSync(geoBffPath), "marketing-geo-bff.ts deve existir");
+  const geoBffSrc = fs.readFileSync(geoBffPath, "utf8");
+
+  assert.match(geoBffSrc, /export class MarketingGeoBffAdapter/);
+  assert.match(geoBffSrc, /X-S2-Geo-Allowed/);
+  assert.match(policySrc, /GEO_CONTEXT_COOKIE_NAME = "s2_geo_ctx"/);
+  assert.match(policySrc, /expireFirstPartyCookie\(GEO_CONTEXT_COOKIE_NAME\)/);
+
   assert.match(collectorSrc, /largest-contentful-paint/);
   assert.match(collectorSrc, /ttfb_ms/);
   assert.match(perfPanelSrc, /analytics-subtabs-grid/);
   assert.match(perfPanelSrc, /1\. Diagnóstico & Adesão LGPD/);
   assert.match(perfPanelSrc, /2\. Velocidade & Web Vitals/);
   assert.match(perfPanelSrc, /3\. Perfil & Horários de Pico/);
-  assert.match(perfPanelSrc, /4\. Funil & Campanhas UTM/);
-  assert.match(perfPanelSrc, /5\. Configurar LGPD & Tags/);
+  assert.match(perfPanelSrc, /4\. Geolocalização & Polos/);
+  assert.match(perfPanelSrc, /5\. Funil & Campanhas UTM/);
+  assert.match(perfPanelSrc, /6\. Configurar LGPD & Tags/);
+  assert.match(perfPanelSrc, /k-Anonimato/);
   assert.match(perfPanelSrc, /role="tabpanel"/);
   assert.match(perfPanelSrc, /Performance Real do Sistema no Navegador dos Usuários/);
   assert.match(perfPanelSrc, /Diagnóstico Automático &amp; Ações para Aumentar a Performance/);

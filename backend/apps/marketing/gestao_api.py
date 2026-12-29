@@ -70,6 +70,7 @@ class ConfiguracaoMarketingUpdateIn(Schema):
     linkedin_partner_id: str = ""
     clarity_project_id: str = ""
     banner_consentimento_ativo: bool = True
+    priorizar_hero_por_uf_visitante: bool = False
 
 
 class PublicacaoMarketingIn(Schema):

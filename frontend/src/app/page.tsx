@@ -3,6 +3,12 @@ import Link from "next/link";
 import B2gInstitutionalSection from "@/components/marketing/B2gInstitutionalSection";
 import HeroEditorialStage from "@/components/marketing/HeroEditorialStage";
 import {
+  CONSENT_COOKIE_NAME,
+  GEO_CONTEXT_COOKIE_NAME,
+  parseConsentCookieRaw,
+  parseGeoContextCookieRaw,
+} from "@/domain/marketing/LgpdConsentPolicy";
+import {
   DEFAULT_MARKETING_VITRINE,
   type MarketingVitrineResponse,
 } from "@/domain/marketing/MarketingTypes";
@@ -61,9 +67,9 @@ async function fetchMarketingVitrine(
   wantPreview: boolean
 ): Promise<{ vitrine: MarketingVitrineResponse; isPreview: boolean }> {
   const baseUrl = process.env.INTERNAL_API_BASE_URL || "http://backend:8000/api/v1";
+  const cookieStore = await cookies();
 
   if (wantPreview) {
-    const cookieStore = await cookies();
     const staffToken = cookieStore.get(STAFF_SESSION_COOKIE)?.value;
     if (staffToken) {
       try {
@@ -83,8 +89,19 @@ async function fetchMarketingVitrine(
     }
   }
 
+  let ufQuery = "";
+  const consent = parseConsentCookieRaw(cookieStore.get(CONSENT_COOKIE_NAME)?.value);
+  if (consent.decided && consent.marketing_public) {
+    const geo = parseGeoContextCookieRaw(
+      cookieStore.get(GEO_CONTEXT_COOKIE_NAME)?.value
+    );
+    if (geo.uf) {
+      ufQuery = `?uf=${encodeURIComponent(geo.uf)}`;
+    }
+  }
+
   try {
-    const res = await fetch(`${baseUrl}/marketing/vitrine`, {
+    const res = await fetch(`${baseUrl}/marketing/vitrine${ufQuery}`, {
       cache: "no-store",
     });
     if (!res.ok) {

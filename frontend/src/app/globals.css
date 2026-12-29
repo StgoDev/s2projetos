@@ -502,13 +502,13 @@ main:focus-visible {
 /* Sub-Abas Analíticas de Estatísticas, LGPD & Performance (/gestao/marketing) */
 .analytics-subtabs-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.6rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 960px) {
   .analytics-subtabs-grid {
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
   }
 }
 

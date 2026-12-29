@@ -14,7 +14,7 @@ export default function CandidatoLogoutButton() {
         await fetch("/api/candidato/logout", { method: "POST" });
         return true;
       },
-      { redirectTo: "/candidato" }
+      { refreshOnSuccess: true }
     );
   }
 

@@ -20,6 +20,14 @@ test("Núcleo OOP AsyncFeedbackTracker e componentes acessíveis AsyncActionButt
     path.resolve(import.meta.dirname, "../src/components/NavigationFeedbackBar.tsx"),
     "utf-8"
   );
+  const pageLoading = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/components/PageLoadingState.tsx"),
+    "utf-8"
+  );
+  const beacon = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/components/SuspenseActivityBeacon.tsx"),
+    "utf-8"
+  );
   const css = fs.readFileSync(
     path.resolve(import.meta.dirname, "../src/app/globals.css"),
     "utf-8"
@@ -27,12 +35,18 @@ test("Núcleo OOP AsyncFeedbackTracker e componentes acessíveis AsyncActionButt
 
   assert.match(tracker, /export class AsyncOperationState/);
   assert.match(tracker, /export class AsyncActivityBus/);
+  assert.match(tracker, /export class RouteTransitionBus/);
   assert.match(tracker, /export class InternalLinkClassifier/);
+  assert.match(pageLoading, /SuspenseActivityBeacon/);
+  assert.match(beacon, /AsyncActivityBus\.begin/);
+  assert.match(beacon, /AsyncActivityBus\.end/);
   assert.match(btn, /aria-busy=\{loading\}/);
   assert.match(bar, /role="status"/);
   assert.match(bar, /aria-live="polite"/);
   assert.match(navBar, /useSyncExternalStore/);
   assert.match(navBar, /AsyncActivityBus\.subscribe/);
+  assert.match(navBar, /RouteTransitionBus\.subscribe/);
+  assert.match(navBar, /addEventListener\("popstate"/);
   assert.match(navBar, /role="progressbar"/);
   assert.match(navBar, /center-nav-loader-backdrop/);
   assert.match(navBar, /center-nav-spinner/);
@@ -51,7 +65,7 @@ test("Núcleo OOP AsyncFeedbackTracker e componentes acessíveis AsyncActionButt
   }
 });
 
-test("RootLayout inclui NavigationFeedbackBar global e todas as 6 árvores de rota possuem loading.tsx com PageLoadingState", () => {
+test("RootLayout inclui NavigationFeedbackBar global e todas as 19 árvores de rota possuem loading.tsx com PageLoadingState", () => {
   const rootLayout = fs.readFileSync(
     path.resolve(import.meta.dirname, "../src/app/layout.tsx"),
     "utf-8"
@@ -62,10 +76,25 @@ test("RootLayout inclui NavigationFeedbackBar global e todas as 6 árvores de ro
     "../src/app/loading.tsx",
     "../src/app/editais/loading.tsx",
     "../src/app/editais/[slug]/loading.tsx",
+    "../src/app/noticias/loading.tsx",
+    "../src/app/noticias/[slug]/loading.tsx",
     "../src/app/candidato/loading.tsx",
     "../src/app/candidato/inscrever/[slug]/loading.tsx",
     "../src/app/gestao/loading.tsx",
+    "../src/app/gestao/login/loading.tsx",
+    "../src/app/gestao/editais/loading.tsx",
+    "../src/app/gestao/editais/novo/loading.tsx",
+    "../src/app/gestao/editais/[codigo]/editar/loading.tsx",
+    "../src/app/gestao/editais/[codigo]/historico/loading.tsx",
+    "../src/app/gestao/inscricoes/loading.tsx",
+    "../src/app/gestao/correcao-cega/loading.tsx",
+    "../src/app/gestao/comissoes/loading.tsx",
+    "../src/app/gestao/recursos/loading.tsx",
+    "../src/app/gestao/convocacao/loading.tsx",
+    "../src/app/gestao/marketing/loading.tsx",
   ];
+
+  assert.equal(requiredLoadingBoundaries.length, 19);
 
   for (const rel of requiredLoadingBoundaries) {
     const abs = path.resolve(import.meta.dirname, rel);
@@ -82,8 +111,17 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
   );
   assert.match(hookContent, /useTransition/);
   assert.match(hookContent, /REFRESHING_VIEW/);
+  assert.match(hookContent, /transitionEnteredRef/);
+  assert.match(hookContent, /RouteTransitionBus\.beginTo/);
   assert.match(hookContent, /AsyncActivityBus\.begin/);
   assert.match(hookContent, /AsyncActivityBus\.end/);
+
+  const pdfServiceContent = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/domain/editais/PdfUploadService.ts"),
+    "utf-8"
+  );
+  assert.match(pdfServiceContent, /AsyncActivityBus\.begin/);
+  assert.match(pdfServiceContent, /AsyncActivityBus\.end/);
 
   const interactiveModules = [
     "../src/app/candidato/CandidatoAuthTabs.tsx",
@@ -108,13 +146,14 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
     assert.match(content, /useAsyncAction/, `Módulo ${rel} deve usar useAsyncAction`);
   }
 
-  // Wizards de criação/edição de edital também acionam AsyncActivityBus na tela global de processando
+  // Wizards de criação/edição de edital também acionam AsyncActivityBus e RouteTransitionBus na tela global de processando
   for (const wizRel of [
     "../src/app/gestao/editais/novo/NovoEditalWizardClient.tsx",
     "../src/app/gestao/editais/[codigo]/editar/EditarEditalClient.tsx",
   ]) {
     const wizContent = fs.readFileSync(path.resolve(import.meta.dirname, wizRel), "utf-8");
     assert.match(wizContent, /AsyncActivityBus\.begin/);
+    assert.match(wizContent, /RouteTransitionBus\.beginTo/);
   }
 });
 

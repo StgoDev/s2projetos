@@ -338,9 +338,10 @@ export default function LgpdConsentCenter({
                           3. Comunicação Institucional e Divulgação de Editais
                         </strong>
                         <p className="form-hint" style={{ margin: "0.25rem 0 0" }}>
-                          Permite mensurar a eficácia de campanhas públicas de divulgação de novos
-                          concursos (links UTM e ferramentas externas apenas na vitrine pública,
-                          jamais na Área do Candidato).
+                          Permite mensurar a eficácia de campanhas públicas (links UTM, região
+                          aproximada em nível de Estado/Cidade sem GPS e sem guardar IP, e
+                          ferramentas externas apenas na vitrine pública, jamais na Área do
+                          Candidato).
                         </p>
                       </div>
                       <input

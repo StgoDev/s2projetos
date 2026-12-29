@@ -9,6 +9,8 @@
  * 4. `PdfUploadClient` (DIP): encapsula `XMLHttpRequest` com `upload.onprogress` real, timeout e cancelamento.
  */
 
+import { AsyncActivityBus } from "@/domain/ui/AsyncFeedbackTracker";
+
 export const MAX_EDITAL_PDF_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
 export const DEFAULT_PDF_UPLOAD_TIMEOUT_MS = 90_000; // 90 segundos
 
@@ -412,99 +414,114 @@ export class PdfUploadClient {
   ): PdfUploadExecutionHandle<TResponse> {
     let activeXhr: XMLHttpRequest | null = null;
     let abortedByUser = false;
+    let busToken: string | null = AsyncActivityBus.begin(
+      `Enviando e analisando PDF "${file.name}"...`
+    );
+
+    const releaseBus = () => {
+      if (busToken) {
+        AsyncActivityBus.end(busToken);
+        busToken = null;
+      }
+    };
 
     const promise = (async (): Promise<TResponse> => {
-      onProgress(PdfUploadProgressState.validatingLocal(file.name, file.size));
+      try {
+        onProgress(PdfUploadProgressState.validatingLocal(file.name, file.size));
 
-      const validationError = await PdfFilePreValidator.validate(file);
-      if (validationError) {
-        onProgress(PdfUploadProgressState.failed(file.name, file.size, validationError));
-        throw validationError;
-      }
+        const validationError = await PdfFilePreValidator.validate(file);
+        if (validationError) {
+          onProgress(PdfUploadProgressState.failed(file.name, file.size, validationError));
+          throw validationError;
+        }
 
-      const formData = new FormData();
-      formData.append("arquivo", file);
+        const formData = new FormData();
+        formData.append("arquivo", file);
 
-      return await new Promise<TResponse>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        activeXhr = xhr;
+        return await new Promise<TResponse>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          activeXhr = xhr;
 
-        xhr.open("POST", this.endpointUrl, true);
-        xhr.timeout = this.timeoutMs;
-        xhr.withCredentials = true;
+          xhr.open("POST", this.endpointUrl, true);
+          xhr.timeout = this.timeoutMs;
+          xhr.withCredentials = true;
 
-        onProgress(PdfUploadProgressState.uploading(file.name, 0, file.size));
+          onProgress(PdfUploadProgressState.uploading(file.name, 0, file.size));
 
-        xhr.upload.onprogress = (evt: ProgressEvent<EventTarget>) => {
-          if (abortedByUser) return;
-          const total = evt.lengthComputable && evt.total > 0 ? evt.total : file.size;
-          const loaded = Math.min(total, evt.loaded);
-          if (loaded >= total) {
-            onProgress(PdfUploadProgressState.analyzingServer(file.name, file.size));
-          } else {
-            onProgress(PdfUploadProgressState.uploading(file.name, loaded, total));
-          }
-        };
-
-        xhr.upload.onload = () => {
-          if (!abortedByUser) {
-            onProgress(PdfUploadProgressState.analyzingServer(file.name, file.size));
-          }
-        };
-
-        xhr.onload = () => {
-          const rawText = xhr.responseText || "";
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const parsed = JSON.parse(rawText) as TResponse;
-              resolve(parsed);
-            } catch {
-              const parseFailure = PdfUploadErrorInterpreter.fromHttpResponse(502, rawText);
-              onProgress(PdfUploadProgressState.failed(file.name, file.size, parseFailure));
-              reject(parseFailure);
+          xhr.upload.onprogress = (evt: ProgressEvent<EventTarget>) => {
+            if (abortedByUser) return;
+            const total = evt.lengthComputable && evt.total > 0 ? evt.total : file.size;
+            const loaded = Math.min(total, evt.loaded);
+            if (loaded >= total) {
+              onProgress(PdfUploadProgressState.analyzingServer(file.name, file.size));
+            } else {
+              onProgress(PdfUploadProgressState.uploading(file.name, loaded, total));
             }
-            return;
-          }
+          };
 
-          const httpFailure = PdfUploadErrorInterpreter.fromHttpResponse(xhr.status, rawText);
-          onProgress(PdfUploadProgressState.failed(file.name, file.size, httpFailure));
-          reject(httpFailure);
-        };
+          xhr.upload.onload = () => {
+            if (!abortedByUser) {
+              onProgress(PdfUploadProgressState.analyzingServer(file.name, file.size));
+            }
+          };
 
-        xhr.onerror = () => {
-          if (abortedByUser) return;
-          const netFailure = PdfUploadErrorInterpreter.fromNetworkFailure("NETWORK");
-          onProgress(PdfUploadProgressState.failed(file.name, file.size, netFailure));
-          reject(netFailure);
-        };
+          xhr.onload = () => {
+            const rawText = xhr.responseText || "";
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                const parsed = JSON.parse(rawText) as TResponse;
+                resolve(parsed);
+              } catch {
+                const parseFailure = PdfUploadErrorInterpreter.fromHttpResponse(502, rawText);
+                onProgress(PdfUploadProgressState.failed(file.name, file.size, parseFailure));
+                reject(parseFailure);
+              }
+              return;
+            }
 
-        xhr.ontimeout = () => {
-          if (abortedByUser) return;
-          const timeoutFailure = PdfUploadErrorInterpreter.fromNetworkFailure("TIMEOUT");
-          onProgress(PdfUploadProgressState.failed(file.name, file.size, timeoutFailure));
-          reject(timeoutFailure);
-        };
+            const httpFailure = PdfUploadErrorInterpreter.fromHttpResponse(xhr.status, rawText);
+            onProgress(PdfUploadProgressState.failed(file.name, file.size, httpFailure));
+            reject(httpFailure);
+          };
 
-        xhr.onabort = () => {
-          abortedByUser = true;
-          onProgress(PdfUploadProgressState.cancelled(file.name, file.size));
-          reject({
-            httpStatus: null,
-            errorCode: "USER_CANCELLED",
-            title: "Upload cancelado pelo operador",
-            detail: "O envio do arquivo PDF foi interrompido.",
-            remediationHint: "Selecione novamente o PDF quando desejar retomar.",
-          } satisfies PdfUploadFailureInfo);
-        };
+          xhr.onerror = () => {
+            if (abortedByUser) return;
+            const netFailure = PdfUploadErrorInterpreter.fromNetworkFailure("NETWORK");
+            onProgress(PdfUploadProgressState.failed(file.name, file.size, netFailure));
+            reject(netFailure);
+          };
 
-        xhr.send(formData);
-      });
+          xhr.ontimeout = () => {
+            if (abortedByUser) return;
+            const timeoutFailure = PdfUploadErrorInterpreter.fromNetworkFailure("TIMEOUT");
+            onProgress(PdfUploadProgressState.failed(file.name, file.size, timeoutFailure));
+            reject(timeoutFailure);
+          };
+
+          xhr.onabort = () => {
+            abortedByUser = true;
+            onProgress(PdfUploadProgressState.cancelled(file.name, file.size));
+            reject({
+              httpStatus: null,
+              errorCode: "USER_CANCELLED",
+              title: "Upload cancelado pelo operador",
+              detail: "O envio do arquivo PDF foi interrompido.",
+              remediationHint: "Selecione novamente o PDF quando desejar retomar.",
+            } satisfies PdfUploadFailureInfo);
+          };
+
+          xhr.send(formData);
+        });
+      } finally {
+        releaseBus();
+      }
     })();
 
     return {
       promise,
       abort: () => {
         abortedByUser = true;
+        releaseBus();
         if (activeXhr) {
           activeXhr.abort();
         }
