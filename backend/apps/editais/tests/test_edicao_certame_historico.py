@@ -220,6 +220,13 @@ def test_edicao_certame_sod_ultimo_editor_protecao_inscritos_e_historico_imutave
                 "cpf": cpf_cand,
                 "email": "joao.edicao@exemplo.local",
                 "data_nascimento": "1988-03-22",
+                "telefone_principal": "(86) 99945-6789",
+                "cep": "64230-000",
+                "logradouro": "Rua Dom Pedro II",
+                "numero": "320",
+                "bairro": "Centro",
+                "cidade": "Buriti dos Lopes",
+                "uf": "PI",
                 "senha": "CandPassword@2026",
             }
         ),

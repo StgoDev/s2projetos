@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from django.http import HttpRequest
+import uuid
+
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404
 from ninja import Router, Schema
 from ninja.errors import HttpError
 
@@ -15,6 +20,7 @@ from apps.core_audit.services import (
     ResolvedAuditTargetContext,
     ResolvedAuditUserProfile,
 )
+from apps.inscricoes.models import CandidatoProfile
 
 router = Router(tags=["Gestão Interna — Trilha de Auditoria HMAC"], auth=staff_auth)
 
@@ -32,6 +38,14 @@ class AuditUserProfileOut(Schema):
     active_account: bool
     cadastro_verificado: bool | None = None
     verificado_em_brt: str = ""
+    verificacao_candidato_id: str = ""
+    possui_foto_verificacao: bool = False
+    foto_verificacao_sha256: str = ""
+    possui_documento_verificacao: bool = False
+    doc_identidade_tipo: str = ""
+    doc_identidade_tipo_label: str = ""
+    doc_identidade_content_type: str = ""
+    doc_identidade_sha256: str = ""
     registered_roles: list[str]
     registered_roles_labels: list[str]
     registered_at_brt: str = ""
@@ -46,8 +60,16 @@ class AuditTargetContextOut(Schema):
     entity_id: str
     summary: str
     linked_candidato_actor_id: str = ""
+    linked_candidato_id: str = ""
     linked_candidato_nome: str = ""
     linked_candidato_cpf_mascarado: str = ""
+    linked_candidato_verificado: bool | None = None
+    linked_candidato_verificado_em_brt: str = ""
+    linked_candidato_possui_foto: bool = False
+    linked_candidato_foto_sha256: str = ""
+    linked_candidato_possui_documento: bool = False
+    linked_candidato_doc_tipo_label: str = ""
+    linked_candidato_doc_sha256: str = ""
     linked_protocolo: str = ""
     linked_certame_codigo: str = ""
 
@@ -116,6 +138,14 @@ def _serialize_profile(profile: ResolvedAuditUserProfile) -> AuditUserProfileOut
         active_account=profile.active_account,
         cadastro_verificado=profile.cadastro_verificado,
         verificado_em_brt=profile.verificado_em_brt,
+        verificacao_candidato_id=profile.verificacao_candidato_id,
+        possui_foto_verificacao=profile.possui_foto_verificacao,
+        foto_verificacao_sha256=profile.foto_verificacao_sha256,
+        possui_documento_verificacao=profile.possui_documento_verificacao,
+        doc_identidade_tipo=profile.doc_identidade_tipo,
+        doc_identidade_tipo_label=profile.doc_identidade_tipo_label,
+        doc_identidade_content_type=profile.doc_identidade_content_type,
+        doc_identidade_sha256=profile.doc_identidade_sha256,
         registered_roles=profile.registered_roles,
         registered_roles_labels=profile.registered_roles_labels,
         registered_at_brt=profile.registered_at_brt,
@@ -132,8 +162,16 @@ def _serialize_target(ctx: ResolvedAuditTargetContext) -> AuditTargetContextOut:
         entity_id=ctx.entity_id,
         summary=ctx.summary,
         linked_candidato_actor_id=ctx.linked_candidato_actor_id,
+        linked_candidato_id=ctx.linked_candidato_id,
         linked_candidato_nome=ctx.linked_candidato_nome,
         linked_candidato_cpf_mascarado=ctx.linked_candidato_cpf_mascarado,
+        linked_candidato_verificado=ctx.linked_candidato_verificado,
+        linked_candidato_verificado_em_brt=ctx.linked_candidato_verificado_em_brt,
+        linked_candidato_possui_foto=ctx.linked_candidato_possui_foto,
+        linked_candidato_foto_sha256=str(ctx.linked_candidato_foto_sha256 or ""),
+        linked_candidato_possui_documento=ctx.linked_candidato_possui_documento,
+        linked_candidato_doc_tipo_label=ctx.linked_candidato_doc_tipo_label,
+        linked_candidato_doc_sha256=ctx.linked_candidato_doc_sha256,
         linked_protocolo=ctx.linked_protocolo,
         linked_certame_codigo=ctx.linked_certame_codigo,
     )
@@ -239,7 +277,7 @@ def consultar_registros_auditoria_paginados(
 
 @router.get("/verificar-integridade", response=ChainVerificationOut)
 def verificar_integridade_cadeia_hmac(request: HttpRequest):
-    """Recalcula toda a cadeia HMAC-SHA256 desde GENESIS para comprovar ausência de adulteração."""
+    """Recalcula toda a cadeia HMAC-SHA256 do primeiro ao último registro contra adulteração."""
     principal: StaffPrincipal = request.auth
     require_staff_roles(
         principal,
@@ -281,3 +319,117 @@ def verificar_integridade_cadeia_hmac(request: HttpRequest):
         head_hash=head_hash,
         broken_at_id=None,
     )
+
+
+def _carregar_candidato_verificacao(candidato_id: str) -> CandidatoProfile:
+    try:
+        parsed_uuid = uuid.UUID(str(candidato_id).strip())
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HttpError(400, "Identificador de perfil inválido.") from exc
+
+    candidato = get_object_or_404(
+        CandidatoProfile,
+        pk=parsed_uuid,
+        archived_at__isnull=True,
+    )
+    if candidato.anonymized_at is not None:
+        raise HttpError(410, "Perfil anonimizado por expiração de retenção legal (LGPD).")
+    return candidato
+
+
+@router.get("/candidatos/{candidato_id}/verificacao/foto")
+def obter_foto_verificacao_candidato_auditoria(
+    request: HttpRequest,
+    candidato_id: str,
+    registrar_auditoria: bool = False,
+):
+    """Stream privado (`s2-docs-private`) da foto cadastrada para conferência de auditoria RBAC."""
+    principal: StaffPrincipal = request.auth
+    actor_role = require_staff_roles(
+        principal,
+        SystemRole.AUDITOR_CONTROLE_INTERNO,
+        SystemRole.HOMOLOGADOR,
+        SystemRole.RH_ORGAO,
+    )
+    candidato = _carregar_candidato_verificacao(candidato_id)
+    if not candidato.possui_foto:
+        raise HttpError(404, "Usuário não possui foto de identificação cadastrada.")
+
+    try:
+        with default_storage.open(candidato.foto_storage_key, "rb") as fp:
+            img_bytes = fp.read()
+    except OSError as exc:
+        raise HttpError(404, "Foto não localizada no armazenamento privado.") from exc
+
+    if registrar_auditoria:
+        AuditLogEntry.objects.create(
+            actor_id=principal.actor_id,
+            actor_role=actor_role,
+            action="DOCUMENT_ACCESSED",
+            entity_type="CandidatoProfile",
+            entity_id=str(candidato.pk),
+            after_hash=candidato.foto_sha256,
+            diff_payload={
+                "categoria": "FOTO_VERIFICACAO_CADASTRAL",
+                "origem_consulta": "AUDITORIA_CRUZAMENTO_PERFIL",
+            },
+        )
+
+    mime = candidato.foto_content_type or "image/jpeg"
+    ext = "png" if mime == "image/png" else "jpg"
+    resp = HttpResponse(img_bytes, content_type=mime)
+    resp["Content-Disposition"] = (
+        f'inline; filename="foto-verificacao-{candidato.foto_sha256[:12]}.{ext}"'
+    )
+    resp["Cache-Control"] = "private, no-store, max-age=0"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@router.get("/candidatos/{candidato_id}/verificacao/documento")
+@transaction.atomic
+def visualizar_documento_verificacao_candidato_auditoria(
+    request: HttpRequest,
+    candidato_id: str,
+):
+    """Stream privado e auditado (`DOCUMENT_ACCESSED`) do documento oficial com foto do usuário."""
+    principal: StaffPrincipal = request.auth
+    actor_role = require_staff_roles(
+        principal,
+        SystemRole.AUDITOR_CONTROLE_INTERNO,
+        SystemRole.HOMOLOGADOR,
+        SystemRole.RH_ORGAO,
+    )
+    candidato = _carregar_candidato_verificacao(candidato_id)
+    if not candidato.possui_documento_foto:
+        raise HttpError(404, "Usuário não possui documento oficial com foto cadastrado.")
+
+    try:
+        with default_storage.open(candidato.doc_identidade_storage_key, "rb") as fp:
+            doc_bytes = fp.read()
+    except OSError as exc:
+        raise HttpError(404, "Documento não localizado no armazenamento privado.") from exc
+
+    AuditLogEntry.objects.create(
+        actor_id=principal.actor_id,
+        actor_role=actor_role,
+        action="DOCUMENT_ACCESSED",
+        entity_type="CandidatoProfile",
+        entity_id=str(candidato.pk),
+        after_hash=candidato.doc_identidade_sha256,
+        diff_payload={
+            "categoria": "DOC_IDENTIDADE_VERIFICACAO",
+            "tipo_documento": candidato.doc_identidade_tipo,
+            "origem_consulta": "AUDITORIA_CRUZAMENTO_PERFIL",
+        },
+    )
+
+    mime = candidato.doc_identidade_content_type or "application/pdf"
+    ext = "pdf" if mime == "application/pdf" else ("png" if mime == "image/png" else "jpg")
+    resp = HttpResponse(doc_bytes, content_type=mime)
+    resp["Content-Disposition"] = (
+        f'inline; filename="documento-verificacao-{candidato.doc_identidade_sha256[:12]}.{ext}"'
+    )
+    resp["Cache-Control"] = "private, no-store, max-age=0"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp

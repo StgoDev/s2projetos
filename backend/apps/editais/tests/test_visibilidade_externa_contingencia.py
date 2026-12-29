@@ -216,6 +216,13 @@ def test_previa_ssr_publico_contingencia_retirada_imediata_e_liberacao_auditada(
                 "cpf": cpf_cand,
                 "email": "carlos.contingencia@exemplo.local",
                 "data_nascimento": "1992-07-19",
+                "telefone_principal": "(86) 99967-8901",
+                "cep": "64230-000",
+                "logradouro": "Avenida Independencia",
+                "numero": "410",
+                "bairro": "Centro",
+                "cidade": "Buriti dos Lopes",
+                "uf": "PI",
                 "senha": "CandPassword@2026",
             }
         ),

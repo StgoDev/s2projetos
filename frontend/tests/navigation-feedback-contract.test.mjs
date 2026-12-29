@@ -127,6 +127,7 @@ test("useAsyncAction utiliza useTransition para cobrir router.refresh / router.p
     "../src/app/candidato/CandidatoAuthTabs.tsx",
     "../src/app/candidato/CandidatoLogoutButton.tsx",
     "../src/app/candidato/ConsultaProtocoloCard.tsx",
+    "../src/app/candidato/DadosCadastraisContatoEnderecoCard.tsx",
     "../src/app/candidato/FormularioInscricaoClient.tsx",
     "../src/app/candidato/DocumentoUploadBox.tsx",
     "../src/app/candidato/VerificacaoCandidatoCard.tsx",

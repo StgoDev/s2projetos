@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import AuditCrossProfileModal from "@/components/AuditCrossProfileModal";
+import AuditVerificationAssetsCard from "@/components/AuditVerificationAssetsCard";
 import ClearableInput from "@/components/ClearableInput";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import {
+  AuditHashDisplayFormatter,
   AuditPaginationRangeCalculator,
   buildAuditRegistrosQueryString,
   DEFAULT_AUDIT_QUERY_CRITERIA,
@@ -521,6 +523,20 @@ export default function AuditTrailSection({
               ✕ Encerrar Individualização (Ver Todos)
             </AsyncActionButton>
           </div>
+
+          <AuditVerificationAssetsCard
+            candidatoId={perfilIsolado.verificacao_candidato_id || ""}
+            displayName={perfilIsolado.display_name}
+            profileKind={perfilIsolado.profile_kind}
+            cadastroVerificado={perfilIsolado.cadastro_verificado}
+            verificadoEmBrt={perfilIsolado.verificado_em_brt}
+            possuiFoto={Boolean(perfilIsolado.possui_foto_verificacao)}
+            fotoSha256={perfilIsolado.foto_verificacao_sha256 || ""}
+            possuiDocumento={Boolean(perfilIsolado.possui_documento_verificacao)}
+            docTipoLabel={perfilIsolado.doc_identidade_tipo_label || ""}
+            docSha256={perfilIsolado.doc_identidade_sha256 || ""}
+            variant="banner"
+          />
         </section>
       ) : null}
 
@@ -563,7 +579,7 @@ export default function AuditTrailSection({
               <th scope="col">Perfil Cadastrado × Ator no Log</th>
               <th scope="col">Ato Registrado</th>
               <th scope="col">Entidade / Vínculo</th>
-              <th scope="col">Hash (prev → entry)</th>
+              <th scope="col">Hash (anterior → atual)</th>
               <th scope="col">Individualização</th>
             </tr>
           </thead>
@@ -616,10 +632,29 @@ export default function AuditTrailSection({
                           display: "flex",
                           flexWrap: "wrap",
                           alignItems: "center",
-                          gap: "0.35rem",
+                          gap: "0.4rem",
                           marginBottom: "0.18rem",
                         }}
                       >
+                        {prof.possui_foto_verificacao && prof.verificacao_candidato_id ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={`/api/gestao/auditoria/candidatos/${encodeURIComponent(
+                              prof.verificacao_candidato_id
+                            )}/foto?v=${encodeURIComponent(
+                              (prof.foto_verificacao_sha256 || "").slice(0, 10) || "1"
+                            )}`}
+                            alt={`Foto cadastrada de ${prof.display_name}`}
+                            style={{
+                              width: "26px",
+                              height: "26px",
+                              borderRadius: "999px",
+                              objectFit: "cover",
+                              border: "1px solid var(--primary)",
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : null}
                         <strong>{prof.display_name}</strong>
                         <span
                           style={{
@@ -667,7 +702,8 @@ export default function AuditTrailSection({
 
                     <td data-label="Hash Encadeado">
                       <code style={{ fontSize: "0.78rem" }}>
-                        {ev.prev_hash.slice(0, 8)}… → {ev.entry_hash.slice(0, 12)}…
+                        {AuditHashDisplayFormatter.formatPreviousHashShort(ev.prev_hash)} →{" "}
+                        {ev.entry_hash.slice(0, 12)}…
                       </code>
                     </td>
 

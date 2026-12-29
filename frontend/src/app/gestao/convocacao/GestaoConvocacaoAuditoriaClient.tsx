@@ -6,7 +6,10 @@ import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import ResponsiveTable from "@/components/ResponsiveTable";
 import SuspendedNotice from "@/components/SuspendedNotice";
-import type { AuditPaginatedResponse } from "@/domain/auditoria/AuditTrailTypes";
+import {
+  AuditHashDisplayFormatter,
+  type AuditPaginatedResponse,
+} from "@/domain/auditoria/AuditTrailTypes";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import AuditTrailSection from "./AuditTrailSection";
@@ -177,10 +180,15 @@ export default function GestaoConvocacaoAuditoriaClient({
           }
           if (data.chain_intact) {
             setMsg(
-              `Integridade Criptográfica COMPROVADA: ${data.verified_entries} blocos verificados desde GENESIS até ${data.head_hash.slice(0, 16)}... (0 adulterações).`
+              AuditHashDisplayFormatter.formatChainVerificationMessage(
+                Number(data.verified_entries || 0),
+                String(data.head_hash || "")
+              )
             );
           } else {
-            setErro(`ALERTA CRÍTICO: Quebra de hash detectada no evento #${data.broken_at_id}!`);
+            setErro(
+              `ALERTA CRÍTICO: Inconsistência criptográfica detectada a partir do registro #${data.broken_at_id}!`
+            );
           }
           return true;
         } catch {

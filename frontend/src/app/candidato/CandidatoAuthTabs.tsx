@@ -5,9 +5,14 @@ import type { FormEvent } from "react";
 import AsyncActionButton from "@/components/AsyncActionButton";
 import ProcessingNoticeBar from "@/components/ProcessingNoticeBar";
 import SuspendedNotice from "@/components/SuspendedNotice";
+import {
+  CandidateContactAddressValidator,
+  type CandidateContactAddressDraft,
+} from "@/domain/candidato/CandidateContactAddressPolicy";
 import { CandidateEnrollmentGuideBus } from "@/domain/ui/CandidateEnrollmentGuideBus";
 import { SystemNotice } from "@/domain/ui/SystemNotice";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
+import CandidateContactAddressFields from "./CandidateContactAddressFields";
 
 interface CandidatoAuthTabsProps {
   inscreverSlug?: string;
@@ -25,6 +30,17 @@ export default function CandidatoAuthTabs({
   );
   const [aba, setAba] = useState<"login" | "cadastro">(inscreverSlug ? "cadastro" : "login");
   const [erro, setErro] = useState("");
+  const [erroCampoId, setErroCampoId] = useState("");
+  const [erroCampoLabel, setErroCampoLabel] = useState("");
+
+  function pularParaCampoCadastro(elementId: string) {
+    const el = document.getElementById(elementId) as HTMLElement | null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => {
+      el.focus({ preventScroll: true });
+    }, 240);
+  }
 
   const focarAbaECampo = useCallback((abaDestino: "login" | "cadastro") => {
     setErro("");
@@ -190,6 +206,17 @@ export default function CandidatoAuthTabs({
 
   const [dataNascimento, setDataNascimento] = useState("");
   const [email, setEmail] = useState("");
+  const [contatoEndereco, setContatoEndereco] = useState<CandidateContactAddressDraft>({
+    telefone_principal: "",
+    telefone_secundario: "",
+    cep: "",
+    logradouro: "",
+    numero: "",
+    complemento: "",
+    bairro: "",
+    cidade: "",
+    uf: "PI",
+  });
   const [senhaCadastro, setSenhaCadastro] = useState("");
   const [confirmarSenha, setConfirmarSenha] = useState("");
 
@@ -237,6 +264,8 @@ export default function CandidatoAuthTabs({
   async function handleCadastro(e: FormEvent) {
     e.preventDefault();
     setErro("");
+    setErroCampoId("");
+    setErroCampoLabel("");
 
     const nomeCivilPadronizado = consolidarNomeCaixaAlta(nomeCompleto);
     const nomeSocialPadronizado = consolidarNomeCaixaAlta(nomeSocial);
@@ -244,16 +273,55 @@ export default function CandidatoAuthTabs({
     setNomeSocial(nomeSocialPadronizado);
 
     if (nomeCivilPadronizado.length < 5 || !nomeCivilPadronizado.includes(" ")) {
+      setErroCampoId("cad-nome");
+      setErroCampoLabel("Nome Civil Completo");
       setErro("Informe seu Nome Civil Completo (nome e sobrenome) utilizando apenas letras.");
       return;
     }
 
     if (!validarCpfDigitos(cpf)) {
+      setErroCampoId("cad-cpf");
+      setErroCampoLabel("CPF");
       setErro("O CPF informado é inválido. Confira os 11 dígitos digitados.");
       return;
     }
 
+    if (!dataNascimento) {
+      setErroCampoId("cad-nascimento");
+      setErroCampoLabel("Data de Nascimento");
+      setErro("Informe sua Data de Nascimento.");
+      return;
+    }
+
+    if (!email.trim() || !email.includes("@")) {
+      setErroCampoId("cad-email");
+      setErroCampoLabel("E-mail Principal");
+      setErro("Informe um endereço de E-mail Principal válido.");
+      return;
+    }
+
+    const validacaoContatoEndereco = CandidateContactAddressValidator.validate(
+      contatoEndereco,
+      "cad"
+    );
+    if (!validacaoContatoEndereco.valid) {
+      setErroCampoId(validacaoContatoEndereco.targetElementId);
+      setErroCampoLabel(validacaoContatoEndereco.fieldLabel);
+      setErro(validacaoContatoEndereco.message);
+      return;
+    }
+    setContatoEndereco(validacaoContatoEndereco.normalized);
+
+    if (senhaCadastro.length < 8) {
+      setErroCampoId("cad-senha");
+      setErroCampoLabel("Senha");
+      setErro("A senha de acesso deve conter no mínimo 8 caracteres.");
+      return;
+    }
+
     if (senhaCadastro !== confirmarSenha) {
+      setErroCampoId("cad-confirma-senha");
+      setErroCampoLabel("Confirmar Senha");
       setErro("A confirmação de senha não coincide com a senha digitada.");
       return;
     }
@@ -276,6 +344,7 @@ export default function CandidatoAuthTabs({
               cpf,
               email,
               data_nascimento: dataNascimento,
+              ...validacaoContatoEndereco.normalized,
               senha: senhaCadastro,
             }),
           });
@@ -371,7 +440,8 @@ export default function CandidatoAuthTabs({
                 title:
                   aba === "login"
                     ? "Não foi possível entrar na Área do Candidato"
-                    : "Verifique os dados do seu cadastro",
+                    : "Verifique os dados obrigatórios do seu cadastro",
+                targetFieldLabel: erroCampoLabel || undefined,
                 secondaryAction:
                   aba === "cadastro" &&
                   /(cpf|e-mail|email).*(já cadastrad|ja cadastrad|já existe)/i.test(erro)
@@ -384,13 +454,21 @@ export default function CandidatoAuthTabs({
                           setAba("login");
                         },
                       }
-                    : undefined,
+                    : erroCampoId
+                      ? {
+                          label: "↑ Ir Direto para o Campo com Erro",
+                          primaryStyle: true,
+                          onClick: () => pularParaCampoCadastro(erroCampoId),
+                        }
+                      : undefined,
               })
             : ajudaNotice
         }
         onDismiss={() => {
           if (erro) {
             setErro("");
+            setErroCampoId("");
+            setErroCampoLabel("");
           } else {
             setAjudaNotice(null);
           }
@@ -586,7 +664,25 @@ export default function CandidatoAuthTabs({
               />
             </div>
 
-            {/* Linha 5: Senha + Confirmação lado a lado (50% / 50%) alinhadas */}
+            {/* Bloco Obrigatório: Contato com Máscara e Endereço Residencial Completo */}
+            <div className="col-12" style={{ marginTop: "0.35rem" }}>
+              <strong style={{ fontSize: "0.95rem", color: "var(--navy-900)" }}>
+                Contato e Endereço Residencial (Obrigatórios)
+              </strong>
+              <p className="form-hint" style={{ margin: "0.15rem 0 0" }}>
+                Informações essenciais para registro de boleto bancário, alocação de prova e
+                convocação oficial (criptografadas sob a LGPD).
+              </p>
+            </div>
+
+            <CandidateContactAddressFields
+              idPrefix="cad"
+              value={contatoEndereco}
+              disabled={isBusy}
+              onChange={setContatoEndereco}
+            />
+
+            {/* Linha Final: Senha + Confirmação lado a lado (50% / 50%) alinhadas */}
             <div className="form-field col-6">
               <label htmlFor="cad-senha" className="form-label">
                 Criar Senha (mínimo 8 caracteres) *

@@ -36,6 +36,7 @@ from apps.inscricoes.models import (
     Inscricao,
     SolicitacaoIsencao,
 )
+from apps.inscricoes.validators import CandidatoContatoEnderecoValidator
 
 router = Router(tags=["Portal do Candidato & Inscrições"])
 candidato_auth = CandidatoBearerAuth()
@@ -48,7 +49,28 @@ class CandidatoCadastroIn(Schema):
     cpf: str
     email: str
     data_nascimento: date
+    telefone_principal: str = ""
+    telefone_secundario: str = ""
+    cep: str = ""
+    logradouro: str = ""
+    numero: str = ""
+    complemento: str = ""
+    bairro: str = ""
+    cidade: str = ""
+    uf: str = ""
     senha: str
+
+
+class CandidatoContatoEnderecoIn(Schema):
+    telefone_principal: str = ""
+    telefone_secundario: str = ""
+    cep: str = ""
+    logradouro: str = ""
+    numero: str = ""
+    complemento: str = ""
+    bairro: str = ""
+    cidade: str = ""
+    uf: str = ""
 
 
 class CandidatoLoginIn(Schema):
@@ -64,6 +86,17 @@ class CandidatoPerfilOut(Schema):
     cpf_mascarado: str
     email: str
     data_nascimento: str
+    telefone_principal: str = ""
+    telefone_secundario: str = ""
+    cep: str = ""
+    logradouro: str = ""
+    numero: str = ""
+    complemento: str = ""
+    bairro: str = ""
+    cidade: str = ""
+    uf: str = ""
+    cadastro_contato_endereco_completo: bool = False
+    contato_endereco_atualizado_em: str = ""
     possui_foto: bool
     foto_sha256: str
     possui_documento_foto: bool
@@ -186,6 +219,21 @@ def _serialize_perfil(cand: CandidatoProfile) -> CandidatoPerfilOut:
         cpf_mascarado=cand.cpf_mascarado,
         email=cand.email,
         data_nascimento=cand.data_nascimento.isoformat(),
+        telefone_principal=cand.telefone_principal_formatado,
+        telefone_secundario=cand.telefone_secundario_formatado,
+        cep=cand.cep_formatado,
+        logradouro=cand.endereco_logradouro,
+        numero=cand.endereco_numero,
+        complemento=cand.endereco_complemento,
+        bairro=cand.endereco_bairro,
+        cidade=cand.endereco_cidade,
+        uf=cand.endereco_uf,
+        cadastro_contato_endereco_completo=cand.cadastro_contato_endereco_completo,
+        contato_endereco_atualizado_em=(
+            cand.contato_endereco_atualizado_em.isoformat()
+            if cand.contato_endereco_atualizado_em
+            else ""
+        ),
         possui_foto=cand.possui_foto,
         foto_sha256=cand.foto_sha256,
         possui_documento_foto=cand.possui_documento_foto,
@@ -298,6 +346,21 @@ def cadastrar_candidato(request: HttpRequest, payload: CandidatoCadastroIn):
     if len(payload.senha) < 8:
         raise HttpError(422, "A senha deve possuir no mínimo 8 caracteres.")
 
+    try:
+        dados_contato_endereco = CandidatoContatoEnderecoValidator.validate(
+            telefone_principal=payload.telefone_principal,
+            telefone_secundario=payload.telefone_secundario,
+            cep=payload.cep,
+            logradouro=payload.logradouro,
+            numero=payload.numero,
+            complemento=payload.complemento,
+            bairro=payload.bairro,
+            cidade=payload.cidade,
+            uf=payload.uf,
+        )
+    except ValueError as exc:
+        raise HttpError(422, str(exc)) from exc
+
     hoje = timezone.localdate()
     idade_anos = hoje.year - payload.data_nascimento.year - (
         (hoje.month, hoje.day) < (payload.data_nascimento.month, payload.data_nascimento.day)
@@ -338,6 +401,7 @@ def cadastrar_candidato(request: HttpRequest, payload: CandidatoCadastroIn):
         cpf=clean_cpf,
         email=email_norm,
         data_nascimento=payload.data_nascimento,
+        contato_endereco=dados_contato_endereco,
     )
 
     AuditLogEntry.objects.create(
@@ -348,6 +412,9 @@ def cadastrar_candidato(request: HttpRequest, payload: CandidatoCadastroIn):
         entity_id=str(perfil.pk),
         diff_payload={
             "cpf_mascarado": perfil.cpf_mascarado,
+            "uf": dados_contato_endereco.uf,
+            "cidade": dados_contato_endereco.cidade,
+            "contato_endereco_completo": True,
         },
     )
 
@@ -498,6 +565,38 @@ def obter_painel_do_candidato(request: HttpRequest):
     )
 
 
+@router.put("/me/contato-endereco", response=CandidatoPerfilOut, auth=candidato_auth)
+@transaction.atomic
+def atualizar_meu_contato_endereco(
+    request: HttpRequest,
+    payload: CandidatoContatoEnderecoIn,
+):
+    """Completa ou atualiza endereço residencial e telefones do candidato (Fernet + LGPD)."""
+    candidato: CandidatoProfile = request.auth
+    try:
+        dados = CandidatoContatoEnderecoValidator.validate(
+            telefone_principal=payload.telefone_principal,
+            telefone_secundario=payload.telefone_secundario,
+            cep=payload.cep,
+            logradouro=payload.logradouro,
+            numero=payload.numero,
+            complemento=payload.complemento,
+            bairro=payload.bairro,
+            cidade=payload.cidade,
+            uf=payload.uf,
+        )
+    except ValueError as exc:
+        raise HttpError(422, str(exc)) from exc
+
+    candidato.aplicar_contato_endereco(
+        dados,
+        salvar=True,
+        registrar_auditoria=True,
+        actor_id=f"cand:{candidato.pk}",
+    )
+    return _serialize_perfil(candidato)
+
+
 @router.post("/me/verificacao/foto", response=CandidatoPerfilOut, auth=candidato_auth)
 def enviar_foto_verificacao_candidato(
     request: HttpRequest,
@@ -616,6 +715,13 @@ def _resolver_metodo_pagamento(certame: Certame, preferido: str) -> str:
 @transaction.atomic
 def criar_inscricao_do_candidato(request: HttpRequest, payload: NovaInscricaoIn):
     candidato: CandidatoProfile = request.auth
+
+    if not candidato.cadastro_contato_endereco_completo:
+        raise HttpError(
+            422,
+            "Antes de concluir sua inscrição, preencha obrigatoriamente seus dados de Endereço "
+            "Residencial e Telefone de Contato na Área do Candidato.",
+        )
 
     if not payload.declaracao_veracidade:
         raise HttpError(

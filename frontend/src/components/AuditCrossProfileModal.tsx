@@ -2,7 +2,11 @@
 
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import type { AuditEntryItem } from "@/domain/auditoria/AuditTrailTypes";
+import {
+  AuditHashDisplayFormatter,
+  type AuditEntryItem,
+} from "@/domain/auditoria/AuditTrailTypes";
+import AuditVerificationAssetsCard from "./AuditVerificationAssetsCard";
 
 interface AuditCrossProfileModalProps {
   entry: AuditEntryItem | null;
@@ -310,6 +314,20 @@ export default function AuditCrossProfileModal({
                 </div>
               </dl>
 
+              <AuditVerificationAssetsCard
+                candidatoId={profile.verificacao_candidato_id || ""}
+                displayName={profile.display_name}
+                profileKind={profile.profile_kind}
+                cadastroVerificado={profile.cadastro_verificado}
+                verificadoEmBrt={profile.verificado_em_brt}
+                possuiFoto={Boolean(profile.possui_foto_verificacao)}
+                fotoSha256={profile.foto_verificacao_sha256 || ""}
+                possuiDocumento={Boolean(profile.possui_documento_verificacao)}
+                docTipoLabel={profile.doc_identidade_tipo_label || ""}
+                docSha256={profile.doc_identidade_sha256 || ""}
+                variant="modal"
+              />
+
               <div style={{ marginTop: "0.85rem" }}>
                 <button
                   type="button"
@@ -436,7 +454,22 @@ export default function AuditCrossProfileModal({
                     <dd style={{ margin: "0.15rem 0 0" }}>
                       <strong>{target.linked_candidato_nome}</strong> (
                       <code>{target.linked_candidato_cpf_mascarado}</code>)
-                      <div style={{ marginTop: "0.35rem" }}>
+                      {target.linked_candidato_id ? (
+                        <AuditVerificationAssetsCard
+                          candidatoId={target.linked_candidato_id}
+                          displayName={target.linked_candidato_nome}
+                          profileKind="CANDIDATO"
+                          cadastroVerificado={target.linked_candidato_verificado ?? null}
+                          verificadoEmBrt={target.linked_candidato_verificado_em_brt || ""}
+                          possuiFoto={Boolean(target.linked_candidato_possui_foto)}
+                          fotoSha256={target.linked_candidato_foto_sha256 || ""}
+                          possuiDocumento={Boolean(target.linked_candidato_possui_documento)}
+                          docTipoLabel={target.linked_candidato_doc_tipo_label || ""}
+                          docSha256={target.linked_candidato_doc_sha256 || ""}
+                          variant="compact"
+                        />
+                      ) : null}
+                      <div style={{ marginTop: "0.45rem" }}>
                         <button
                           type="button"
                           className="btn-outline-brand"
@@ -498,11 +531,11 @@ export default function AuditCrossProfileModal({
               }}
             >
               <div>
-                <strong>Hash Elo Anterior (prev_hash):</strong>{" "}
-                <code>{entry.prev_hash}</code>
+                <strong>Assinatura do Registro Anterior:</strong>{" "}
+                <code>{AuditHashDisplayFormatter.formatPreviousHashFull(entry.prev_hash)}</code>
               </div>
               <div>
-                <strong>Hash Deste Bloco (entry_hash):</strong>{" "}
+                <strong>Assinatura Deste Registro (entry_hash):</strong>{" "}
                 <code>{entry.entry_hash}</code>
               </div>
               {entry.before_hash ? (

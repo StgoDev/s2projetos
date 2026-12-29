@@ -22,6 +22,14 @@ export interface AuditUserProfile {
   active_account: boolean;
   cadastro_verificado: boolean | null;
   verificado_em_brt: string;
+  verificacao_candidato_id?: string;
+  possui_foto_verificacao?: boolean;
+  foto_verificacao_sha256?: string;
+  possui_documento_verificacao?: boolean;
+  doc_identidade_tipo?: string;
+  doc_identidade_tipo_label?: string;
+  doc_identidade_content_type?: string;
+  doc_identidade_sha256?: string;
   registered_roles: string[];
   registered_roles_labels: string[];
   registered_at_brt: string;
@@ -36,8 +44,16 @@ export interface AuditTargetContext {
   entity_id: string;
   summary: string;
   linked_candidato_actor_id: string;
+  linked_candidato_id?: string;
   linked_candidato_nome: string;
   linked_candidato_cpf_mascarado: string;
+  linked_candidato_verificado?: boolean | null;
+  linked_candidato_verificado_em_brt?: string;
+  linked_candidato_possui_foto?: boolean;
+  linked_candidato_foto_sha256?: string;
+  linked_candidato_possui_documento?: boolean;
+  linked_candidato_doc_tipo_label?: string;
+  linked_candidato_doc_sha256?: string;
   linked_protocolo: string;
   linked_certame_codigo: string;
 }
@@ -168,5 +184,42 @@ export class AuditPaginationRangeCalculator {
     }
     tokens.push(totalPages);
     return tokens;
+  }
+}
+
+/**
+ * Formatador OOP (SOLID SRP) para traduzir marcadores técnicos internos da cadeia HMAC-SHA256
+ * em mensagens claras e usuais em língua portuguesa para operadores e auditores.
+ */
+export class AuditHashDisplayFormatter {
+  private static isOriginSeed(rawHash: string | null | undefined): boolean {
+    const normalized = (rawHash || "").trim().toUpperCase();
+    return !normalized || normalized === "GENESIS";
+  }
+
+  static formatPreviousHashShort(prevHash: string): string {
+    if (AuditHashDisplayFormatter.isOriginSeed(prevHash)) {
+      return "Início da trilha (#1)";
+    }
+    return `${prevHash.slice(0, 8)}…`;
+  }
+
+  static formatPreviousHashFull(prevHash: string): string {
+    if (AuditHashDisplayFormatter.isOriginSeed(prevHash)) {
+      return "Primeiro registro da trilha (sem registro anterior)";
+    }
+    return prevHash;
+  }
+
+  static formatChainVerificationMessage(
+    verifiedEntries: number,
+    headHash: string
+  ): string {
+    if (verifiedEntries <= 0 || AuditHashDisplayFormatter.isOriginSeed(headHash)) {
+      return "Integridade confirmada: a trilha de auditoria está íntegra e ainda não possui registros gravados (nenhuma alteração indevida identificada).";
+    }
+    const labelQuantidade =
+      verifiedEntries === 1 ? "1 registro conferido" : `todos os ${verifiedEntries} registros conferidos`;
+    return `Integridade confirmada com sucesso: ${labelQuantidade} do primeiro ao último registro da auditoria (assinatura atual ${headHash.slice(0, 16)}…), sem nenhuma alteração ou adulteração.`;
   }
 }

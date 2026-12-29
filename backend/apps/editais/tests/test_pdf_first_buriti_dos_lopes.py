@@ -215,6 +215,13 @@ def test_pdf_first_end_to_end_upload_draft_secrecy_homologation_and_boleto_only(
                 "cpf": cpf_cand,
                 "email": "maria.buriti@exemplo.local",
                 "data_nascimento": "1991-05-14",
+                "telefone_principal": "(86) 99956-7890",
+                "cep": "64230-000",
+                "logradouro": "Rua Tiradentes",
+                "numero": "54",
+                "bairro": "Centro",
+                "cidade": "Buriti dos Lopes",
+                "uf": "PI",
                 "senha": "CandPassword@2026",
             }
         ),

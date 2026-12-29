@@ -46,6 +46,7 @@ interface PainelMe {
   candidato: {
     nome_exibicao: string;
     cpf_mascarado: string;
+    cadastro_contato_endereco_completo?: boolean;
   };
 }
 
@@ -77,6 +78,12 @@ export default async function InscreverNoEditalPage({
   }
 
   const me = (await meResp.json()) as PainelMe;
+  if (!me.candidato.cadastro_contato_endereco_completo) {
+    redirect(
+      `/candidato?completar_cadastro=1&destino_inscricao=${encodeURIComponent(slug)}`
+    );
+  }
+
   const abertos = abertosResp.ok ? ((await abertosResp.json()) as EditalAberto[]) : [];
   const edital = abertos.find((e) => e.slug === slug);
 

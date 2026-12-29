@@ -4,6 +4,7 @@ import { InitialSuspendedNotice } from "@/components/SuspendedNotice";
 import CandidatoAuthTabs from "./CandidatoAuthTabs";
 import CandidatoLogoutButton from "./CandidatoLogoutButton";
 import ConsultaProtocoloCard from "./ConsultaProtocoloCard";
+import DadosCadastraisContatoEnderecoCard from "./DadosCadastraisContatoEnderecoCard";
 import DocumentoUploadBox from "./DocumentoUploadBox";
 import SelecionarEditalVisitanteButton from "./SelecionarEditalVisitanteButton";
 import VerificacaoCandidatoCard from "./VerificacaoCandidatoCard";
@@ -20,6 +21,16 @@ interface CandidatoPerfil {
   cpf_mascarado: string;
   email: string;
   data_nascimento: string;
+  telefone_principal?: string;
+  telefone_secundario?: string;
+  cep?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
+  cidade?: string;
+  uf?: string;
+  cadastro_contato_endereco_completo?: boolean;
   possui_foto: boolean;
   foto_sha256: string;
   possui_documento_foto: boolean;
@@ -182,6 +193,8 @@ export default async function CandidatoPortalPage({
     protocolo?: string;
     novo_protocolo?: string;
     inscrever?: string;
+    completar_cadastro?: string;
+    destino_inscricao?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -318,11 +331,40 @@ export default async function CandidatoPortalPage({
             <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.95rem" }}>
               CPF: <code>{candidato.cpf_mascarado}</code> • Nascimento:{" "}
               <strong>{dataNascBr}</strong> • E-mail: {candidato.email}
+              {candidato.telefone_principal ? (
+                <>
+                  {" "}
+                  • Celular: <strong>{candidato.telefone_principal}</strong>
+                </>
+              ) : null}
+              {candidato.cidade && candidato.uf ? (
+                <>
+                  {" "}
+                  • {candidato.cidade}/{candidato.uf}
+                </>
+              ) : null}
             </p>
           </div>
         </div>
         <CandidatoLogoutButton />
       </div>
+
+      <DadosCadastraisContatoEnderecoCard
+        initialData={{
+          telefone_principal: candidato.telefone_principal || "",
+          telefone_secundario: candidato.telefone_secundario || "",
+          cep: candidato.cep || "",
+          logradouro: candidato.logradouro || "",
+          numero: candidato.numero || "",
+          complemento: candidato.complemento || "",
+          bairro: candidato.bairro || "",
+          cidade: candidato.cidade || "",
+          uf: candidato.uf || "PI",
+        }}
+        cadastroCompleto={Boolean(candidato.cadastro_contato_endereco_completo)}
+        forcarAvisoInicial={params.completar_cadastro === "1"}
+        destinoInscricaoSlug={params.destino_inscricao || ""}
+      />
 
       <VerificacaoCandidatoCard
         possuiFoto={candidato.possui_foto}

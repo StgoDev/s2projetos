@@ -24,6 +24,12 @@ from apps.core_audit.lgpd import (
 )
 from apps.core_audit.models import AuditLogEntry, SoftArchiveAuditModel
 from apps.editais.models import Cargo, Certame, EtapaCronograma, ModalidadeVaga
+from apps.inscricoes.validators import (
+    VALID_BRAZIL_UFS,
+    CandidatoContatoEnderecoData,
+    format_brazil_cep,
+    format_brazil_phone,
+)
 
 
 class CandidatoProfile(SoftArchiveAuditModel):
@@ -62,6 +68,16 @@ class CandidatoProfile(SoftArchiveAuditModel):
     )
     doc_identidade_sha256 = models.CharField(max_length=64, blank=True, default="", editable=False)
     verificado_em = models.DateTimeField(null=True, blank=True)
+    telefone_principal_encrypted = models.TextField(blank=True, default="", editable=False)
+    telefone_secundario_encrypted = models.TextField(blank=True, default="", editable=False)
+    cep_encrypted = models.TextField(blank=True, default="", editable=False)
+    endereco_logradouro_encrypted = models.TextField(blank=True, default="", editable=False)
+    endereco_numero_encrypted = models.TextField(blank=True, default="", editable=False)
+    endereco_complemento_encrypted = models.TextField(blank=True, default="", editable=False)
+    endereco_bairro_encrypted = models.TextField(blank=True, default="", editable=False)
+    endereco_cidade = models.CharField(max_length=120, blank=True, default="")
+    endereco_uf = models.CharField(max_length=2, blank=True, default="")
+    contato_endereco_atualizado_em = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "inscricoes_candidato_profile"
@@ -84,6 +100,117 @@ class CandidatoProfile(SoftArchiveAuditModel):
     @property
     def cadastro_verificado(self) -> bool:
         return bool(self.possui_foto and self.possui_documento_foto and self.data_nascimento)
+
+    @property
+    def telefone_principal_formatado(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return format_brazil_phone(decrypt_sensitive_text(self.telefone_principal_encrypted))
+
+    @property
+    def telefone_secundario_formatado(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return format_brazil_phone(decrypt_sensitive_text(self.telefone_secundario_encrypted))
+
+    @property
+    def cep_formatado(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return format_brazil_cep(decrypt_sensitive_text(self.cep_encrypted))
+
+    @property
+    def endereco_logradouro(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return decrypt_sensitive_text(self.endereco_logradouro_encrypted)
+
+    @property
+    def endereco_numero(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return decrypt_sensitive_text(self.endereco_numero_encrypted)
+
+    @property
+    def endereco_complemento(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return decrypt_sensitive_text(self.endereco_complemento_encrypted)
+
+    @property
+    def endereco_bairro(self) -> str:
+        if self.anonymized_at is not None:
+            return ""
+        return decrypt_sensitive_text(self.endereco_bairro_encrypted)
+
+    @property
+    def cadastro_contato_endereco_completo(self) -> bool:
+        if self.anonymized_at is not None:
+            return False
+        return bool(
+            self.telefone_principal_formatado
+            and self.cep_formatado
+            and len(self.endereco_logradouro.strip()) >= 3
+            and self.endereco_numero.strip()
+            and len(self.endereco_bairro.strip()) >= 2
+            and len(self.endereco_cidade.strip()) >= 2
+            and self.endereco_uf.strip().upper() in VALID_BRAZIL_UFS
+        )
+
+    @transaction.atomic
+    def aplicar_contato_endereco(
+        self,
+        dados: CandidatoContatoEnderecoData,
+        *,
+        salvar: bool = True,
+        registrar_auditoria: bool = False,
+        actor_id: str = "",
+    ) -> None:
+        self.telefone_principal_encrypted = encrypt_sensitive_text(dados.telefone_principal_digits)
+        self.telefone_secundario_encrypted = encrypt_sensitive_text(
+            dados.telefone_secundario_digits
+        )
+        self.cep_encrypted = encrypt_sensitive_text(dados.cep_digits)
+        self.endereco_logradouro_encrypted = encrypt_sensitive_text(dados.logradouro)
+        self.endereco_numero_encrypted = encrypt_sensitive_text(dados.numero)
+        self.endereco_complemento_encrypted = encrypt_sensitive_text(dados.complemento)
+        self.endereco_bairro_encrypted = encrypt_sensitive_text(dados.bairro)
+        self.endereco_cidade = dados.cidade
+        self.endereco_uf = dados.uf
+        self.contato_endereco_atualizado_em = timezone.now()
+
+        if salvar:
+            self.save(
+                update_fields=[
+                    "telefone_principal_encrypted",
+                    "telefone_secundario_encrypted",
+                    "cep_encrypted",
+                    "endereco_logradouro_encrypted",
+                    "endereco_numero_encrypted",
+                    "endereco_complemento_encrypted",
+                    "endereco_bairro_encrypted",
+                    "endereco_cidade",
+                    "endereco_uf",
+                    "contato_endereco_atualizado_em",
+                    "updated_at",
+                ]
+            )
+
+        if registrar_auditoria:
+            AuditLogEntry.objects.create(
+                actor_id=actor_id or f"cand:{self.pk}",
+                actor_role=SystemRole.CANDIDATO,
+                action="CANDIDATE_CONTACT_ADDRESS_UPDATED",
+                entity_type="CandidatoProfile",
+                entity_id=str(self.pk),
+                diff_payload={
+                    "uf": dados.uf,
+                    "cidade": dados.cidade,
+                    "possui_telefone_secundario": bool(dados.telefone_secundario_digits),
+                    "possui_complemento": bool(dados.complemento),
+                    "contato_endereco_completo": True,
+                },
+            )
 
     def _sincronizar_selo_verificado(self) -> None:
         if self.cadastro_verificado and self.verificado_em is None:
@@ -232,9 +359,32 @@ class CandidatoProfile(SoftArchiveAuditModel):
         data_nascimento: date,
         nome_social: str = "",
         dados_medicos: str = "",
+        contato_endereco: CandidatoContatoEnderecoData | None = None,
         user=None,
     ) -> CandidatoProfile:
         clean_cpf = validate_cpf_digits(cpf)
+        extra_kwargs: dict[str, object] = {}
+        if contato_endereco is not None:
+            extra_kwargs = {
+                "telefone_principal_encrypted": encrypt_sensitive_text(
+                    contato_endereco.telefone_principal_digits
+                ),
+                "telefone_secundario_encrypted": encrypt_sensitive_text(
+                    contato_endereco.telefone_secundario_digits
+                ),
+                "cep_encrypted": encrypt_sensitive_text(contato_endereco.cep_digits),
+                "endereco_logradouro_encrypted": encrypt_sensitive_text(
+                    contato_endereco.logradouro
+                ),
+                "endereco_numero_encrypted": encrypt_sensitive_text(contato_endereco.numero),
+                "endereco_complemento_encrypted": encrypt_sensitive_text(
+                    contato_endereco.complemento
+                ),
+                "endereco_bairro_encrypted": encrypt_sensitive_text(contato_endereco.bairro),
+                "endereco_cidade": contato_endereco.cidade,
+                "endereco_uf": contato_endereco.uf,
+                "contato_endereco_atualizado_em": timezone.now(),
+            }
         return cls.objects.create(
             user=user,
             nome_completo=" ".join(nome_completo.split()).upper(),
@@ -245,6 +395,7 @@ class CandidatoProfile(SoftArchiveAuditModel):
             cpf_mascarado=mask_cpf(clean_cpf),
             data_nascimento=data_nascimento,
             dados_medicos_encrypted=encrypt_sensitive_text(dados_medicos),
+            **extra_kwargs,
         )
 
     def revelar_cpf_autorizado(self, *, actor_role: str) -> str:
@@ -274,6 +425,16 @@ class CandidatoProfile(SoftArchiveAuditModel):
         self.doc_identidade_content_type = ""
         self.doc_identidade_sha256 = ""
         self.verificado_em = None
+        self.telefone_principal_encrypted = ""
+        self.telefone_secundario_encrypted = ""
+        self.cep_encrypted = ""
+        self.endereco_logradouro_encrypted = ""
+        self.endereco_numero_encrypted = ""
+        self.endereco_complemento_encrypted = ""
+        self.endereco_bairro_encrypted = ""
+        self.endereco_cidade = ""
+        self.endereco_uf = ""
+        self.contato_endereco_atualizado_em = None
         self.anonymized_at = timezone.now()
         self.save()
         AuditLogEntry.objects.create(

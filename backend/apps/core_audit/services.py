@@ -55,6 +55,9 @@ ACTION_LABELS: dict[str, str] = {
     "STAFF_AUTHENTICATED": "Autenticação de Operador na Gestão Interna",
     "CANDIDATE_ACCOUNT_REGISTERED": "Cadastro Inicial de Conta de Candidato",
     "CANDIDATE_AUTHENTICATED": "Autenticação de Candidato no Portal",
+    "CANDIDATE_CONTACT_ADDRESS_UPDATED": (
+        "Atualização de Endereço Residencial e Contato do Candidato"
+    ),
     "CANDIDATE_PROFILE_PHOTO_UPLOADED": "Envio de Foto de Identificação do Candidato",
     "CANDIDATE_ID_DOCUMENT_UPLOADED": "Envio de Documento Oficial com Foto",
     "CANDIDATE_VERIFICATION_ITEM_REMOVED": "Remoção de Item de Verificação Cadastral",
@@ -144,6 +147,23 @@ SYSTEM_ACTOR_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     ),
 }
 
+DOC_IDENTIDADE_TIPO_LABELS: dict[str, str] = {
+    "RG_CIN": "RG / Carteira de Identidade Nacional (CIN)",
+    "CNH": "CNH — Carteira Nacional de Habilitação",
+    "CONSELHO_CLASSE": "Carteira de Conselho Profissional (OAB, CREF, CRM, etc.)",
+    "CTPS": "Carteira de Trabalho (CTPS)",
+    "PASSAPORTE": "Passaporte Brasileiro Vigente",
+}
+
+
+def translate_doc_identidade_label(tipo_code: str) -> str:
+    if not tipo_code:
+        return ""
+    return DOC_IDENTIDADE_TIPO_LABELS.get(
+        tipo_code.strip().upper(),
+        tipo_code.replace("_", " ").title(),
+    )
+
 
 def _try_parse_uuid(raw_value: str) -> uuid.UUID | None:
     if not raw_value:
@@ -201,6 +221,14 @@ class ResolvedAuditUserProfile:
     active_account: bool
     cadastro_verificado: bool | None
     verificado_em_brt: str
+    verificacao_candidato_id: str = ""
+    possui_foto_verificacao: bool = False
+    foto_verificacao_sha256: str = ""
+    possui_documento_verificacao: bool = False
+    doc_identidade_tipo: str = ""
+    doc_identidade_tipo_label: str = ""
+    doc_identidade_content_type: str = ""
+    doc_identidade_sha256: str = ""
     registered_roles: list[str] = field(default_factory=list)
     registered_roles_labels: list[str] = field(default_factory=list)
     registered_at_brt: str = ""
@@ -218,8 +246,16 @@ class ResolvedAuditTargetContext:
     entity_id: str
     summary: str
     linked_candidato_actor_id: str = ""
+    linked_candidato_id: str = ""
     linked_candidato_nome: str = ""
     linked_candidato_cpf_mascarado: str = ""
+    linked_candidato_verificado: bool | None = None
+    linked_candidato_verificado_em_brt: str = ""
+    linked_candidato_possui_foto: bool = False
+    linked_candidato_foto_sha256: str = ""
+    linked_candidato_possui_documento: bool = False
+    linked_candidato_doc_tipo_label: str = ""
+    linked_candidato_doc_sha256: str = ""
     linked_protocolo: str = ""
     linked_certame_codigo: str = ""
 
@@ -301,9 +337,10 @@ class AuditProfileCrossResolver:
             ):
                 candidatos_by_uuid[perfil.pk] = perfil
 
-        # 3. Carga em lote de Operadores Staff (auth.User + RoleAssignment ativos)
+        # 3. Carga em lote de Operadores Staff (auth.User + RoleAssignment ativos + eventual perfil)
         users_by_username: dict[str, object] = {}
         roles_by_user_id: dict[int, list[str]] = {}
+        staff_cand_by_user_id: dict[int, CandidatoProfile] = {}
         if staff_usernames := set(staff_uname_by_actor.values()):
             staff_users = list(User.objects.filter(username__in=staff_usernames))
             user_ids: list[int] = []
@@ -311,6 +348,12 @@ class AuditProfileCrossResolver:
                 users_by_username[u.username] = u
                 user_ids.append(u.pk)
             if user_ids:
+                for cp in CandidatoProfile.objects.filter(
+                    user_id__in=user_ids,
+                    archived_at__isnull=True,
+                ):
+                    if cp.user_id is not None:
+                        staff_cand_by_user_id[cp.user_id] = cp
                 for ra in (
                     RoleAssignment.objects.filter(
                         user_id__in=user_ids,
@@ -349,6 +392,7 @@ class AuditProfileCrossResolver:
                         actor_id=actor_id,
                         user_obj=user_obj,
                         roles=roles_by_user_id.get(user_obj.pk, []),
+                        linked_candidato=staff_cand_by_user_id.get(user_obj.pk),
                         total_events=total_events,
                     )
                 else:
@@ -528,6 +572,8 @@ class AuditProfileCrossResolver:
         is_active = (
             bool(perfil.user.is_active) if perfil.user_id else (perfil.archived_at is None)
         )
+        has_foto = (not anonymized) and perfil.possui_foto
+        has_doc = (not anonymized) and perfil.possui_documento_foto
         return ResolvedAuditUserProfile(
             actor_id=actor_id,
             profile_kind=PROFILE_KIND_CANDIDATO,
@@ -539,8 +585,18 @@ class AuditProfileCrossResolver:
             email="" if anonymized else perfil.email,
             cpf_mascarado=perfil.cpf_mascarado,
             active_account=is_active and not anonymized,
-            cadastro_verificado=perfil.cadastro_verificado,
-            verificado_em_brt=verif_ext,
+            cadastro_verificado=False if anonymized else perfil.cadastro_verificado,
+            verificado_em_brt="" if anonymized else verif_ext,
+            verificacao_candidato_id="" if anonymized else str(perfil.pk),
+            possui_foto_verificacao=has_foto,
+            foto_verificacao_sha256=perfil.foto_sha256 if has_foto else "",
+            possui_documento_verificacao=has_doc,
+            doc_identidade_tipo=perfil.doc_identidade_tipo if has_doc else "",
+            doc_identidade_tipo_label=(
+                translate_doc_identidade_label(perfil.doc_identidade_tipo) if has_doc else ""
+            ),
+            doc_identidade_content_type=perfil.doc_identidade_content_type if has_doc else "",
+            doc_identidade_sha256=perfil.doc_identidade_sha256 if has_doc else "",
             registered_roles=[SystemRole.CANDIDATO],
             registered_roles_labels=[translate_role_label(SystemRole.CANDIDATO)],
             registered_at_brt=reg_ext,
@@ -555,6 +611,7 @@ class AuditProfileCrossResolver:
         actor_id: str,
         user_obj,
         roles: list[str],
+        linked_candidato: CandidatoProfile | None = None,
         total_events: int,
     ) -> ResolvedAuditUserProfile:
         full_name = (user_obj.get_full_name() or "").strip()
@@ -563,6 +620,29 @@ class AuditProfileCrossResolver:
         )
         _, _, _, joined_ext = format_datetime_brt(getattr(user_obj, "date_joined", None))
         _, _, _, login_ext = format_datetime_brt(getattr(user_obj, "last_login", None))
+
+        verif_cand_id = ""
+        verif_flag: bool | None = None
+        verif_em_ext = ""
+        has_foto = False
+        foto_sha = ""
+        has_doc = False
+        doc_tipo = ""
+        doc_tipo_lbl = ""
+        doc_mime = ""
+        doc_sha = ""
+        if linked_candidato is not None and linked_candidato.anonymized_at is None:
+            verif_cand_id = str(linked_candidato.pk)
+            verif_flag = linked_candidato.cadastro_verificado
+            _, _, _, verif_em_ext = format_datetime_brt(linked_candidato.verificado_em)
+            has_foto = linked_candidato.possui_foto
+            foto_sha = linked_candidato.foto_sha256 if has_foto else ""
+            has_doc = linked_candidato.possui_documento_foto
+            doc_tipo = linked_candidato.doc_identidade_tipo if has_doc else ""
+            doc_tipo_lbl = translate_doc_identidade_label(doc_tipo) if has_doc else ""
+            doc_mime = linked_candidato.doc_identidade_content_type if has_doc else ""
+            doc_sha = linked_candidato.doc_identidade_sha256 if has_doc else ""
+
         return ResolvedAuditUserProfile(
             actor_id=actor_id,
             profile_kind=PROFILE_KIND_STAFF,
@@ -574,8 +654,16 @@ class AuditProfileCrossResolver:
             email=user_obj.email or "",
             cpf_mascarado="",
             active_account=bool(user_obj.is_active),
-            cadastro_verificado=None,
-            verificado_em_brt="",
+            cadastro_verificado=verif_flag,
+            verificado_em_brt=verif_em_ext,
+            verificacao_candidato_id=verif_cand_id,
+            possui_foto_verificacao=has_foto,
+            foto_verificacao_sha256=foto_sha,
+            possui_documento_verificacao=has_doc,
+            doc_identidade_tipo=doc_tipo,
+            doc_identidade_tipo_label=doc_tipo_lbl,
+            doc_identidade_content_type=doc_mime,
+            doc_identidade_sha256=doc_sha,
             registered_roles=roles,
             registered_roles_labels=[translate_role_label(r) for r in roles],
             registered_at_brt=joined_ext,
@@ -698,15 +786,11 @@ class AuditProfileCrossResolver:
             )
 
         if etype == "CandidatoProfile" and (cand := cand_map.get(parsed)) is not None:
-            nome = "[Titular Anonimizado LGPD]" if cand.anonymized_at else cand.nome_exibicao
-            return ResolvedAuditTargetContext(
-                entity_type=etype,
-                entity_label=elabel,
-                entity_id=eid,
-                summary=f"{nome} ({cand.cpf_mascarado})",
-                linked_candidato_actor_id=f"cand:{cand.pk}",
-                linked_candidato_nome=nome,
-                linked_candidato_cpf_mascarado=cand.cpf_mascarado,
+            return AuditProfileCrossResolver._context_from_candidato(
+                etype=etype,
+                elabel=elabel,
+                eid=eid,
+                cand=cand,
             )
 
         if etype == "Inscricao" and (insc := insc_map.get(parsed)) is not None:
@@ -804,6 +888,44 @@ class AuditProfileCrossResolver:
         )
 
     @staticmethod
+    def _context_from_candidato(
+        *,
+        etype: str,
+        elabel: str,
+        eid: str,
+        cand: CandidatoProfile,
+        summary_override: str = "",
+        protocolo: str = "",
+        certame_codigo: str = "",
+    ) -> ResolvedAuditTargetContext:
+        anonymized = cand.anonymized_at is not None
+        nome = "[Titular Anonimizado LGPD]" if anonymized else cand.nome_exibicao
+        _, _, _, verif_ext = format_datetime_brt(cand.verificado_em)
+        has_foto = (not anonymized) and cand.possui_foto
+        has_doc = (not anonymized) and cand.possui_documento_foto
+        return ResolvedAuditTargetContext(
+            entity_type=etype,
+            entity_label=elabel,
+            entity_id=eid,
+            summary=summary_override or f"{nome} ({cand.cpf_mascarado})",
+            linked_candidato_actor_id=f"cand:{cand.pk}",
+            linked_candidato_id="" if anonymized else str(cand.pk),
+            linked_candidato_nome=nome,
+            linked_candidato_cpf_mascarado=cand.cpf_mascarado,
+            linked_candidato_verificado=False if anonymized else cand.cadastro_verificado,
+            linked_candidato_verificado_em_brt="" if anonymized else verif_ext,
+            linked_candidato_possui_foto=has_foto,
+            linked_candidato_foto_sha256=cand.foto_sha256 if has_foto else "",
+            linked_candidato_possui_documento=has_doc,
+            linked_candidato_doc_tipo_label=(
+                translate_doc_identidade_label(cand.doc_identidade_tipo) if has_doc else ""
+            ),
+            linked_candidato_doc_sha256=cand.doc_identidade_sha256 if has_doc else "",
+            linked_protocolo=protocolo,
+            linked_certame_codigo=certame_codigo,
+        )
+
+    @staticmethod
     def _context_from_inscricao(
         *,
         etype: str,
@@ -812,18 +934,14 @@ class AuditProfileCrossResolver:
         insc: Inscricao,
         prefix: str,
     ) -> ResolvedAuditTargetContext:
-        cand = insc.candidato
-        nome = "[Titular Anonimizado LGPD]" if cand.anonymized_at else cand.nome_exibicao
-        return ResolvedAuditTargetContext(
-            entity_type=etype,
-            entity_label=elabel,
-            entity_id=eid,
-            summary=prefix,
-            linked_candidato_actor_id=f"cand:{cand.pk}",
-            linked_candidato_nome=nome,
-            linked_candidato_cpf_mascarado=cand.cpf_mascarado,
-            linked_protocolo=insc.protocolo,
-            linked_certame_codigo=insc.certame.codigo,
+        return AuditProfileCrossResolver._context_from_candidato(
+            etype=etype,
+            elabel=elabel,
+            eid=eid,
+            cand=insc.candidato,
+            summary_override=prefix,
+            protocolo=insc.protocolo,
+            certame_codigo=insc.certame.codigo,
         )
 
 

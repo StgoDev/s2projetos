@@ -101,6 +101,13 @@ def test_comprovante_pagamento_upload_rejection_resubmission_and_audited_approva
                 "cpf": "11144477735",
                 "email": "maria.comp@example.org",
                 "data_nascimento": "1992-03-12",
+                "telefone_principal": "(86) 99911-2233",
+                "cep": "64230-000",
+                "logradouro": "Avenida Presidente Vargas",
+                "numero": "210",
+                "bairro": "Centro",
+                "cidade": "Buriti dos Lopes",
+                "uf": "PI",
                 "senha": "SenhaForte@2026",
             }
         ),

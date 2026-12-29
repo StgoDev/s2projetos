@@ -23,7 +23,7 @@ from apps.editais.models import (
     EtapaCronograma,
     OrgaoContratante,
 )
-from apps.inscricoes.models import SolicitacaoIsencao
+from apps.inscricoes.models import CandidatoProfile, SolicitacaoIsencao
 
 SP_TZ = ZoneInfo("America/Sao_Paulo")
 User = get_user_model()
@@ -122,6 +122,13 @@ def test_auditoria_paginacao_data_hora_brt_e_cruzamento_de_perfis():
                 "cpf": "52998224725",
                 "email": "joao.almeida@exemplo.com",
                 "data_nascimento": "1994-05-18",
+                "telefone_principal": "(86) 99934-5678",
+                "cep": "64230-000",
+                "logradouro": "Rua Marechal Deodoro",
+                "numero": "88",
+                "bairro": "Centro",
+                "cidade": "Buriti dos Lopes",
+                "uf": "PI",
                 "senha": "CandStrongPassword!2027",
             }
         ),
@@ -279,3 +286,78 @@ def test_auditoria_paginacao_data_hora_brt_e_cruzamento_de_perfis():
         HTTP_AUTHORIZATION=f"Bearer {token_auditor}",
     )
     assert resp_bad_date.status_code == 400
+
+    # 10. Candidato validado (foto PNG + documento PDF em s2-docs-private):
+    #     exposição segura de metadados SHA-256 na modal/individualização + stream RBAC auditado
+    cand_obj = CandidatoProfile.objects.get(pk=cand_id)
+    tiny_png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    sample_pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
+    cand_obj.salvar_foto_verificacao(file_bytes=tiny_png)
+    cand_obj.salvar_documento_com_foto(file_bytes=sample_pdf, tipo_documento="CNH")
+    cand_obj.refresh_from_db()
+    assert cand_obj.cadastro_verificado is True
+
+    resp_verif_iso = client.get(
+        f"/api/v1/gestao/auditoria/registros?actor_id={cand_actor_id}",
+        HTTP_AUTHORIZATION=f"Bearer {token_auditor}",
+    )
+    assert resp_verif_iso.status_code == 200
+    verif_iso = resp_verif_iso.json()
+    prof_iso = verif_iso["perfil_individualizado"]
+    assert prof_iso["cadastro_verificado"] is True
+    assert prof_iso["verificacao_candidato_id"] == str(cand_obj.pk)
+    assert prof_iso["possui_foto_verificacao"] is True
+    assert prof_iso["foto_verificacao_sha256"] == cand_obj.foto_sha256
+    assert prof_iso["possui_documento_verificacao"] is True
+    assert "CNH" in prof_iso["doc_identidade_tipo_label"]
+    assert prof_iso["doc_identidade_sha256"] == cand_obj.doc_identidade_sha256
+
+    # RBAC: Avaliador cego (SoD) é bloqueado de acessar foto/documento civil do candidato
+    resp_foto_forbidden = client.get(
+        f"/api/v1/gestao/auditoria/candidatos/{cand_obj.pk}/verificacao/foto",
+        HTTP_AUTHORIZATION=f"Bearer {token_avaliador}",
+    )
+    assert resp_foto_forbidden.status_code == 403
+    resp_doc_forbidden = client.get(
+        f"/api/v1/gestao/auditoria/candidatos/{cand_obj.pk}/verificacao/documento",
+        HTTP_AUTHORIZATION=f"Bearer {token_avaliador}",
+    )
+    assert resp_doc_forbidden.status_code == 403
+
+    # Auditor autorizado acessa stream privado da foto sem cache público
+    resp_foto_ok = client.get(
+        f"/api/v1/gestao/auditoria/candidatos/{cand_obj.pk}/verificacao/foto",
+        HTTP_AUTHORIZATION=f"Bearer {token_auditor}",
+    )
+    assert resp_foto_ok.status_code == 200
+    assert resp_foto_ok["Content-Type"] == "image/png"
+    assert "no-store" in resp_foto_ok["Cache-Control"]
+    assert resp_foto_ok.content == tiny_png
+
+    # Auditor autorizado acessa documento cadastrado e gera evento imutável DOCUMENT_ACCESSED
+    before_doc_count = AuditLogEntry.objects.filter(
+        actor_id="staff:auditor.controle",
+        action="DOCUMENT_ACCESSED",
+        entity_type="CandidatoProfile",
+        entity_id=str(cand_obj.pk),
+    ).count()
+    resp_doc_ok = client.get(
+        f"/api/v1/gestao/auditoria/candidatos/{cand_obj.pk}/verificacao/documento",
+        HTTP_AUTHORIZATION=f"Bearer {token_auditor}",
+    )
+    assert resp_doc_ok.status_code == 200
+    assert resp_doc_ok["Content-Type"] == "application/pdf"
+    assert "no-store" in resp_doc_ok["Cache-Control"]
+    assert resp_doc_ok.content == sample_pdf
+    after_doc_count = AuditLogEntry.objects.filter(
+        actor_id="staff:auditor.controle",
+        action="DOCUMENT_ACCESSED",
+        entity_type="CandidatoProfile",
+        entity_id=str(cand_obj.pk),
+        after_hash=cand_obj.doc_identidade_sha256,
+    ).count()
+    assert after_doc_count == before_doc_count + 1

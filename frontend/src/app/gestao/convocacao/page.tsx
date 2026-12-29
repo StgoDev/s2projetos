@@ -80,7 +80,7 @@ export default async function GestaoConvocacaoPage() {
   return (
     <section aria-labelledby="conv-aud-heading">
       <div className="section-header" style={{ marginBottom: "1.25rem" }}>
-        <span className="section-eyebrow">Módulo Administrativo 06 • Posse &amp; Controle TCE/MP</span>
+        <span className="section-eyebrow">Módulo Administrativo 06 • Auditoria</span>
         <h1 id="conv-aud-heading" className="section-title">
           Fila de Convocação RH &amp; Auditoria Criptográfica
         </h1>

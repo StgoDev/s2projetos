@@ -8,6 +8,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
@@ -20,8 +21,22 @@ from apps.editais.models import (
     EtapaCronograma,
     OrgaoContratante,
 )
+from apps.inscricoes.auth import issue_candidate_session_token
+from apps.inscricoes.models import CandidatoProfile
 
 SP_TZ = ZoneInfo("America/Sao_Paulo")
+
+VALID_CONTACT_ADDRESS = {
+    "telefone_principal": "(86) 99912-3456",
+    "telefone_secundario": "(86) 3322-4455",
+    "cep": "64230-000",
+    "logradouro": "Rua Sete de Setembro",
+    "numero": "145",
+    "complemento": "Centro Administrativo",
+    "bairro": "Centro",
+    "cidade": "Buriti dos Lopes",
+    "uf": "PI",
+}
 
 
 @pytest.fixture
@@ -81,6 +96,7 @@ def test_candidate_registration_login_enrollment_and_idor_isolation(certame_aber
                 "cpf": "529.982.247-25",
                 "email": "helena@example.org",
                 "data_nascimento": "1995-04-18",
+                **VALID_CONTACT_ADDRESS,
                 "senha": "SenhaForte@2026",
             }
         ),
@@ -120,6 +136,7 @@ def test_candidate_registration_login_enrollment_and_idor_isolation(certame_aber
                 "cpf": "52998224725",
                 "email": "outra@example.org",
                 "data_nascimento": "1990-01-01",
+                **VALID_CONTACT_ADDRESS,
                 "senha": "SenhaForte@2026",
             }
         ),
@@ -184,6 +201,7 @@ def test_candidate_registration_login_enrollment_and_idor_isolation(certame_aber
                 "cpf": "11144477735",
                 "email": "marcos@example.org",
                 "data_nascimento": "1988-09-12",
+                **VALID_CONTACT_ADDRESS,
                 "senha": "SenhaForte@2026",
             }
         ),
@@ -219,6 +237,7 @@ def test_candidate_verification_photo_id_document_and_birth_date_enforcement():
                 "cpf": "39053344705",
                 "email": "jovem@example.org",
                 "data_nascimento": "2020-05-01",
+                **VALID_CONTACT_ADDRESS,
                 "senha": "SenhaForte@2026",
             }
         ),
@@ -235,6 +254,7 @@ def test_candidate_verification_photo_id_document_and_birth_date_enforcement():
                 "cpf": "39053344705",
                 "email": "antonio.verif@example.org",
                 "data_nascimento": "1990-07-15",
+                **VALID_CONTACT_ADDRESS,
                 "senha": "SenhaForte@2026",
             }
         ),
@@ -305,3 +325,156 @@ def test_candidate_verification_photo_id_document_and_birth_date_enforcement():
     assert AuditLogEntry.objects.filter(action="CANDIDATE_PROFILE_PHOTO_UPLOADED").exists()
     assert AuditLogEntry.objects.filter(action="CANDIDATE_ID_DOCUMENT_UPLOADED").exists()
     assert AuditLogEntry.objects.filter(action="CANDIDATE_VERIFICATION_ITEM_REMOVED").exists()
+
+
+@pytest.mark.django_db
+def test_candidate_mandatory_contact_address_masks_lgpd_encryption_and_legacy_gate(
+    certame_aberto_api,
+):
+    certame, cargo = certame_aberto_api
+    client = Client()
+
+    # 1. Novo cadastro SEM telefone ou endereço é estritamente rejeitado (HTTP 422)
+    resp_sem_contato = client.post(
+        "/api/v1/inscricoes/auth/cadastro",
+        data=json.dumps(
+            {
+                "nome_completo": "Candidato Sem Endereco",
+                "cpf": "52998224725",
+                "email": "sem.endereco@example.org",
+                "data_nascimento": "1993-02-10",
+                "senha": "SenhaForte@2026",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert resp_sem_contato.status_code == 422
+
+    # 2. Novo cadastro com máscara de celular inválida (sequência repetida) ou CEP inválido falha
+    bad_phone = {**VALID_CONTACT_ADDRESS, "telefone_principal": "(86) 99999-9999"}
+    resp_bad_phone = client.post(
+        "/api/v1/inscricoes/auth/cadastro",
+        data=json.dumps(
+            {
+                "nome_completo": "Candidato Telefone Invalido",
+                "cpf": "52998224725",
+                "email": "tel.invalido@example.org",
+                "data_nascimento": "1993-02-10",
+                **bad_phone,
+                "senha": "SenhaForte@2026",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert resp_bad_phone.status_code == 422
+
+    # 3. Novo cadastro completo criptografa rua/CEP/telefone com Fernet e não vaza PII na trilha
+    resp_full = client.post(
+        "/api/v1/inscricoes/auth/cadastro",
+        data=json.dumps(
+            {
+                "nome_completo": "Fernanda Oliveira Mendes",
+                "cpf": "52998224725",
+                "email": "fernanda.lgpd@example.org",
+                "data_nascimento": "1993-02-10",
+                **VALID_CONTACT_ADDRESS,
+                "numero": "sn",
+                "senha": "SenhaForte@2026",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert resp_full.status_code == 201
+    cand_out = resp_full.json()["candidato"]
+    assert cand_out["cadastro_contato_endereco_completo"] is True
+    assert cand_out["telefone_principal"] == "(86) 99912-3456"
+    assert cand_out["cep"] == "64230-000"
+    assert cand_out["numero"] == "S/N"
+    assert cand_out["cidade"] == "BURITI DOS LOPES"
+    assert cand_out["uf"] == "PI"
+
+    db_cand = CandidatoProfile.objects.get(pk=cand_out["id"])
+    assert "999123456" not in db_cand.telefone_principal_encrypted
+    assert "SETE DE SETEMBRO" not in db_cand.endereco_logradouro_encrypted
+    assert "64230000" not in db_cand.cep_encrypted
+
+    reg_audit = AuditLogEntry.objects.filter(
+        action="CANDIDATE_ACCOUNT_REGISTERED",
+        entity_id=str(db_cand.pk),
+    ).latest("id")
+    raw_audit_payload = json.dumps(reg_audit.diff_payload)
+    assert "999123456" not in raw_audit_payload
+    assert "SETE DE SETEMBRO" not in raw_audit_payload
+
+    # 4. Candidato legado já logado sem endereço/contato é forçado a preencher antes de se inscrever
+    user_model = get_user_model()
+    legacy_user = user_model.objects.create_user(
+        username="cand_legacy_roberto",
+        email="roberto.legado@example.org",
+        password="SenhaForte@2026",
+    )
+    legacy_cand = CandidatoProfile.criar_com_cpf(
+        user=legacy_user,
+        nome_completo="Roberto Legado Sem Endereco",
+        cpf="11144477735",
+        email="roberto.legado@example.org",
+        data_nascimento=datetime(1989, 6, 20).date(),
+    )
+    assert legacy_cand.cadastro_contato_endereco_completo is False
+    legacy_token = issue_candidate_session_token(legacy_cand)
+
+    resp_insc_blocked = client.post(
+        "/api/v1/inscricoes/me/inscrever",
+        data=json.dumps(
+            {
+                "certame_slug": certame.slug,
+                "cargo_codigo": cargo.codigo,
+                "modalidade_solicitada": "AC",
+                "declaracao_veracidade": True,
+            }
+        ),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {legacy_token}",
+    )
+    assert resp_insc_blocked.status_code == 422
+
+    # Completa endereço e contato via PUT /me/contato-endereco -> libera inscrição e audita
+    resp_update = client.put(
+        "/api/v1/inscricoes/me/contato-endereco",
+        data=json.dumps(VALID_CONTACT_ADDRESS),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {legacy_token}",
+    )
+    assert resp_update.status_code == 200
+    assert resp_update.json()["cadastro_contato_endereco_completo"] is True
+    assert AuditLogEntry.objects.filter(
+        action="CANDIDATE_CONTACT_ADDRESS_UPDATED",
+        entity_id=str(legacy_cand.pk),
+    ).exists()
+
+    resp_insc_unlocked = client.post(
+        "/api/v1/inscricoes/me/inscrever",
+        data=json.dumps(
+            {
+                "certame_slug": certame.slug,
+                "cargo_codigo": cargo.codigo,
+                "modalidade_solicitada": "AC",
+                "declaracao_veracidade": True,
+            }
+        ),
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {legacy_token}",
+    )
+    assert resp_insc_unlocked.status_code == 201
+
+    # 5. Anonimização pós-retenção legal limpa integralmente contato e endereço
+    db_cand.anonimizar_pos_retencao_legal(
+        actor_id="staff:dpo",
+        actor_role="AUDITOR_CONTROLE_INTERNO",
+    )
+    db_cand.refresh_from_db()
+    assert db_cand.cadastro_contato_endereco_completo is False
+    assert db_cand.telefone_principal_encrypted == ""
+    assert db_cand.endereco_logradouro_encrypted == ""
+    assert db_cand.endereco_cidade == ""
+    assert db_cand.endereco_uf == ""

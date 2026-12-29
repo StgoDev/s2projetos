@@ -25,8 +25,9 @@ test("Trilha de Auditoria em /gestao/convocacao exibe Data e Hora BRT, paginaç�
     "utf8"
   );
 
-  // 1. SSR inicial consome endpoint paginado /auditoria/registros
+  // 1. SSR inicial consome endpoint paginado /auditoria/registros e exibe o subtítulo institucional solicitado
   assert.match(pageSrc, /auditoria\/registros\?page=1&page_size=15/);
+  assert.match(pageSrc, /Módulo Administrativo 06 • Auditoria/);
 
   // 2. Exibição obrigatória de Data e Hora (America/Sao_Paulo / BRT) na tabela e na modal
   assert.match(sectionSrc, /Bloco \/ Data e Hora \(BRT\)/);
@@ -58,4 +59,44 @@ test("Trilha de Auditoria em /gestao/convocacao exibe Data e Hora BRT, paginaç�
   assert.match(modalSrc, /1\. Perfil Cadastrado no Sistema/);
   assert.match(modalSrc, /2\. Registro Salvo \(AuditLogEntry #/);
   assert.match(typesSrc, /AuditPaginationRangeCalculator/);
+
+  // 5. Exibição da Imagem Cadastrada e acesso privado/auditado ao Documento Cadastrado
+  //    tanto na Modal Cruzamento Individualizado quanto na Individualização Cruzada Ativa
+  const assetsCardSrc = fs.readFileSync(
+    path.join(srcRoot, "components/AuditVerificationAssetsCard.tsx"),
+    "utf8"
+  );
+  const bffFotoSrc = fs.readFileSync(
+    path.join(
+      srcRoot,
+      "app/api/gestao/auditoria/candidatos/[candidatoId]/foto/route.ts"
+    ),
+    "utf8"
+  );
+  const bffDocSrc = fs.readFileSync(
+    path.join(
+      srcRoot,
+      "app/api/gestao/auditoria/candidatos/[candidatoId]/documento/route.ts"
+    ),
+    "utf8"
+  );
+
+  assert.match(modalSrc, /AuditVerificationAssetsCard/);
+  assert.match(sectionSrc, /AuditVerificationAssetsCard/);
+  assert.match(assetsCardSrc, /Acessar Documento Cadastrado/);
+  assert.match(assetsCardSrc, /Ampliar Imagem Cadastrada/);
+  assert.match(assetsCardSrc, /\/api\/gestao\/auditoria\/candidatos\//);
+  assert.match(bffFotoSrc, /private, no-store, max-age=0/);
+  assert.match(bffDocSrc, /private, no-store, max-age=0/);
+
+  // 6. Linguagem clara e usual: nenhuma tela de convocação/auditoria exibe o jargão técnico "GENESIS"
+  const clientConvSrc = fs.readFileSync(
+    path.join(srcRoot, "app/gestao/convocacao/GestaoConvocacaoAuditoriaClient.tsx"),
+    "utf8"
+  );
+  assert.doesNotMatch(clientConvSrc, /GENESIS/i);
+  assert.doesNotMatch(sectionSrc, /GENESIS/i);
+  assert.doesNotMatch(modalSrc, /GENESIS/i);
+  assert.match(typesSrc, /do primeiro ao último registro da auditoria/);
+  assert.match(typesSrc, /Primeiro registro da trilha \(sem registro anterior\)/);
 });

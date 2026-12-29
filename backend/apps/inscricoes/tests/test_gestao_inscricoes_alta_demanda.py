@@ -121,6 +121,13 @@ def test_inscricoes_paginacao_ordem_data_hora_exclusao_sem_afetar_candidato_e_tr
                     "cpf": cpf,
                     "email": f"cand{idx + 1}@exemplo.com",
                     "data_nascimento": "1995-04-12",
+                    "telefone_principal": f"(86) 99812-340{idx + 1}",
+                    "cep": "64230-000",
+                    "logradouro": "Rua Principal do Municipio",
+                    "numero": str(100 + idx),
+                    "bairro": "Centro",
+                    "cidade": "Buriti dos Lopes",
+                    "uf": "PI",
                     "senha": "CandStrongPassword!2027",
                 }
             ),

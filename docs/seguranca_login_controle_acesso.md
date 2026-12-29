@@ -68,7 +68,7 @@ Estar autenticado em `/gestao` **não concede acesso irrestrito**. Tanto o menu 
 | **`PERICIA_PCD` / `COMISSAO_COTAS`** | Emitem pareceres em `/gestao/comissoes` e geram URL temporária (`<= 120s`) de laudos/mídias sensíveis. | Toda abertura de documento sensível grava `DOCUMENT_ACCESSED` na trilha `AuditLogEntry`. |
 | **`FINANCEIRO`** | Acompanha arrecadação e conciliação PIX/Boleto/GRU por certame. | Sem permissão para alterar editais, gabaritos, notas ou convocações. |
 | **`RH_ORGAO`** | Abre lotes de convocação pós-homologação, registra posse/desistência/fim de fila e exporta dossiê privado RH. | Exige `ClassificationSnapshot` com status `HOMOLOGADO_DEFINITIVO`; exportação não expõe laudos clínicos. |
-| **`AUDITOR_CONTROLE_INTERNO`** | Leitura transversal de conformidade e verificação matemática da cadeia `HMAC-SHA256` (`GENESIS -> entry_hash`). | Perfil estritamente fiscalizatório (somente leitura, sem poder criar ou alterar atos do certame). |
+| **`AUDITOR_CONTROLE_INTERNO`** | Leitura transversal de conformidade e verificação matemática da cadeia `HMAC-SHA256` (do primeiro ao último registro encadeado). | Perfil estritamente fiscalizatório (somente leitura, sem poder criar ou alterar atos do certame). |
 
 ---
 
